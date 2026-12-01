@@ -1,5 +1,5 @@
 import asyncio
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from alembic import command
@@ -95,8 +95,57 @@ def test_recovery_range_is_bounded(tmp_path):
     sync = RecoverySyncService(sessions_for(tmp_path), object(), "demo")
     with pytest.raises(ValueError):
         sync.create_or_resume(date(2026, 11, 2), date(2026, 11, 1))
-    with pytest.raises(ValueError):
-        sync.create_or_resume(date(2026, 11, 1), date(2026, 12, 2))
+    start = date(2026, 9, 1)
+    assert sync.create_or_resume(start, start + timedelta(days=89))
+    with pytest.raises(ValueError, match="90 días"):
+        sync.create_or_resume(start, start + timedelta(days=90))
+
+
+def test_ninety_day_history_resumes_and_upserts(tmp_path, monkeypatch):
+    start = date(2026, 7, 1)
+    fail_day = start + timedelta(days=45)
+
+    class HistoricalGateway:
+        def __init__(self):
+            self.fail = True
+            self.value = 70
+            self.calls = []
+
+        async def get_sleep_summary(self, day):
+            self.calls.append(day)
+            if day == fail_day and self.fail:
+                raise GarminUnavailable("Garmin temporalmente no disponible")
+            return {"sleep_score": self.value}
+
+    async def no_sleep(_delay):
+        pass
+
+    monkeypatch.setattr("apps.api.app.recovery_sync.asyncio.sleep", no_sleep)
+    sessions = sessions_for(tmp_path, "history.db")
+    gateway = HistoricalGateway()
+    sync = RecoverySyncService(sessions, gateway, "demo")
+    end = start + timedelta(days=89)
+    job_id = sync.create_or_resume(start, end)
+    asyncio.run(sync.run_job(job_id))
+    with sessions() as db:
+        job = db.get(RecoverySyncJob, job_id)
+        assert (job.status, job.processed_days, job.next_date) == ("partial", 45, fail_day)
+        assert db.scalar(select(func.count()).select_from(DailyMetric)) == 45
+
+    gateway.fail = False
+    restarted = RecoverySyncService(sessions, gateway, "demo")
+    assert restarted.create_or_resume(start, end) == job_id
+    asyncio.run(restarted.run_job(job_id))
+    with sessions() as db:
+        job = db.get(RecoverySyncJob, job_id)
+        assert (job.status, job.processed_days) == ("succeeded", 90)
+        assert db.scalar(select(func.count()).select_from(DailyMetric)) == 90
+
+    gateway.value = 75
+    asyncio.run(restarted.run_job(restarted.create_or_resume(start, end)))
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(DailyMetric)) == 90
+        assert db.scalar(select(DailyMetric.value).where(DailyMetric.local_date == start)) == 75
 
 
 def test_daily_recovery_migration_preserves_existing_activity_jobs(monkeypatch, tmp_path):

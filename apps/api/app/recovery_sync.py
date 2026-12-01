@@ -20,6 +20,7 @@ SLEEP_METRICS = {
     "resting_heart_rate_bpm": ("bpm", 0, None),
 }
 MAX_RANGE_DAYS = 31
+MAX_SYNC_RANGE_DAYS = 90
 
 
 def sleep_metrics(summary: dict | None) -> dict[str, tuple[float, str]]:
@@ -46,8 +47,8 @@ class RecoverySyncService:
         self.account_id = account_id
 
     def create_or_resume(self, start_date: date, end_date: date) -> str:
-        if start_date > end_date or (end_date - start_date).days >= MAX_RANGE_DAYS:
-            raise ValueError("El rango de recuperación debe tener entre 1 y 31 días")
+        if start_date > end_date or (end_date - start_date).days >= MAX_SYNC_RANGE_DAYS:
+            raise ValueError("La sincronización de recuperación debe cubrir entre 1 y 90 días")
         with self.sessions.begin() as db:
             active = db.scalar(select(RecoverySyncJob).where(
                 RecoverySyncJob.account_id == self.account_id,
