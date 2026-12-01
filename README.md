@@ -52,9 +52,14 @@ Abrir **http://localhost:3000** y pulsar «Sincronizar actividades». Aparecerá
 
 Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y reiniciar la API. El SDK solo registra herramientas de lectura en esta etapa. No se envían workouts ni se modifican datos de Garmin.
 
-El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden no aparecer en una sincronización incremental; todavía no hay un botón para forzar una nueva lectura histórica completa.
+El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden requerir una revisión histórica explícita.
+El botón «Revisar todo el historial de actividades» vuelve a recorrer todas las páginas disponibles desde el inicio, actualiza actividades existentes sin duplicarlas y reanuda desde el último checkpoint si la lectura se interrumpe. Si hay una sincronización pendiente de otro tipo, la API responde `409` hasta terminarla o reanudarla.
 
-Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica la migración `0003`, que añade a cada job la fecha más antigua alcanzada. Antes de actualizar una base con datos reales, detén la API y haz una copia privada de `data/garmin_real.db` fuera del repositorio. Si necesitas volver al esquema anterior, con la API detenida ejecuta `.\.venv\Scripts\python -m alembic downgrade 0002`; se pierde solo ese campo de progreso, no las actividades ni los checkpoints de paginación.
+```powershell
+Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/sync/history'
+```
+
+Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica las migraciones pendientes. La migración `0003` añade a cada job la fecha más antigua alcanzada y `0005` registra si una revisión es histórica. Antes de actualizar una base con datos reales, detén la API y haz una copia privada de `data/garmin_real.db` fuera del repositorio. Con la API detenida, `python -m alembic downgrade 0004` revierte solo `0005` y pierde el modo de los jobs existentes; `downgrade 0002` elimina además el campo de progreso y las tablas de recuperación de `0004`.
 
 ## Recuperación diaria inicial
 
