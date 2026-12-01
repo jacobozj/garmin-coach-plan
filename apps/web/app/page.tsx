@@ -43,11 +43,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     query.set("offset", String(newOffset));
     return `/?${query.toString()}#history-title`;
   };
-  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, connectionResult, cacheStatusResult] = await Promise.allSettled([
+  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, recoveryTrendResult, connectionResult, cacheStatusResult] = await Promise.allSettled([
     invalidRange ? Promise.resolve(null) : apiFetch<ActivityPage>(`/api/activities?${filters.toString()}`),
     params.sync ? apiFetch<SyncJob>(`/api/sync/${encodeURIComponent(params.sync)}`) : Promise.resolve(null),
     params.recovery ? apiFetch<RecoveryJob>(`/api/recovery/sync/${encodeURIComponent(params.recovery)}`) : Promise.resolve(null),
     apiFetch<RecoveryPage>("/api/recovery/recent?days=7"),
+    apiFetch<RecoveryPage>("/api/recovery/recent?days=28"),
     apiFetch<ConnectionStatus>("/api/connection"),
     apiFetch<CacheStatus>("/api/cache-status"),
   ]);
@@ -55,6 +56,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
   const job = jobResult.status === "fulfilled" ? jobResult.value : null;
   const recoveryJob = recoveryResult.status === "fulfilled" ? recoveryResult.value : null;
   const recentRecovery = recentRecoveryResult.status === "fulfilled" ? recentRecoveryResult.value : null;
+  const recoveryTrend = recoveryTrendResult.status === "fulfilled" ? recoveryTrendResult.value : null;
   const connection = connectionResult.status === "fulfilled" ? connectionResult.value : null;
   const cacheStatus = cacheStatusResult.status === "fulfilled" ? cacheStatusResult.value : null;
   const active = job?.status === "queued" || job?.status === "running" || recoveryJob?.status === "queued" || recoveryJob?.status === "running";
@@ -106,7 +108,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       {recoveryJob?.last_error ? <p className="notice error">{recoveryJob.last_error}</p> : null}
       <Refresh active={active} />
 
-      <RecoveryPanel data={recentRecovery} />
+      <RecoveryPanel data={recentRecovery} trend={recoveryTrend} />
 
       <section className="history" aria-labelledby="history-title">
         <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><span>{page?.total ?? 0} en el historial</span></div>

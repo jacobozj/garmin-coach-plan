@@ -1,4 +1,5 @@
 import type { RecoveryDay, RecoveryPage } from "./api";
+import { SleepTrend } from "./sleep-trend";
 
 const dateFormatter = new Intl.DateTimeFormat("es-CO", {
   weekday: "short", day: "numeric", month: "short", timeZone: "UTC",
@@ -32,7 +33,7 @@ function dayCell(day: RecoveryDay) {
   );
 }
 
-export function RecoveryPanel({ data }: { data: RecoveryPage | null }) {
+export function RecoveryPanel({ data, trend }: { data: RecoveryPage | null; trend: RecoveryPage | null }) {
   return (
     <section className="recovery-section" aria-labelledby="recovery-title">
       <div className="recovery-heading">
@@ -43,6 +44,7 @@ export function RecoveryPanel({ data }: { data: RecoveryPage | null }) {
         : data.days_with_data === 0 ? <p className="recovery-empty">Aún no hay datos de sueño guardados para estos días. Sincroniza para consultar lo que Garmin tenga disponible.</p>
         : <ol className="recovery-days">{[...data.days].reverse().map(dayCell)}</ol>}
       {data && data.days_with_data > 0 ? <p className="recovery-footnote">Un guion indica que esa métrica no está disponible. Las noches sin registro no se cuentan como cero.</p> : null}
+      <SleepTrend data={trend} />
     </section>
   );
 }

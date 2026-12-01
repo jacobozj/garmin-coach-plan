@@ -54,6 +54,7 @@ Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y re
 
 Al reiniciar la API, las actividades y métricas ya guardadas en SQLite quedan disponibles mientras Garmin MCP se conecta en segundo plano. La web indica «conectando» durante ese arranque. Los jobs interrumpidos esperan a que termine el intento de conexión antes de reanudarse; si falla, la caché sigue siendo consultable y el estado de conexión muestra que MCP no está disponible.
 La pantalla muestra la última sincronización completada de actividades y sueño en la zona horaria configurada. Si aún no terminó ninguna, lo indica sin inventar una fecha. `GET /api/cache-status` obtiene esas fechas desde SQLite y no consulta Garmin.
+El panel de recuperación incluye una tendencia de duración de 28 días. Los días sin duración quedan vacíos; la media usa solo las noches con duración registrada y muestra cuántas fueron.
 
 El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden requerir una revisión histórica explícita.
 El botón «Revisar todo el historial de actividades» vuelve a recorrer todas las páginas disponibles desde el inicio, actualiza actividades existentes sin duplicarlas y reanuda desde el último checkpoint si la lectura se interrumpe. Si hay una sincronización pendiente de otro tipo, la API responde `409` hasta terminarla o reanudarla.
