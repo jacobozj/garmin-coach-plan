@@ -32,7 +32,7 @@ function detailMetrics(detail: Detail, sport: string): { title: string; items: M
   };
   const speed = numeric(detail, "avg_speed_mps");
   const paceSeconds = speed != null && speed > 0 ? Math.round(1000 / speed) : null;
-  const pace = paceSeconds == null ? null : { label: "Ritmo medio", value: `${Math.floor(paceSeconds / 60)}:${String(paceSeconds % 60).padStart(2, "0")} min/km` };
+  const pace = paceSeconds == null ? null : { label: "Ritmo calculado", value: `${Math.floor(paceSeconds / 60)}:${String(paceSeconds % 60).padStart(2, "0")} min/km` };
   const groups = [
     { title: "Movimiento", items: [
       metric("elapsed_duration_seconds", "Tiempo transcurrido", "min", 1 / 60),
@@ -40,8 +40,8 @@ function detailMetrics(detail: Detail, sport: string): { title: string; items: M
       metric("elevation_loss_meters", "Descenso", "m"),
       isRun ? pace : metric("avg_speed_mps", "Velocidad media", "km/h", 3.6),
       isRide ? metric("max_speed_mps", "Velocidad máxima", "km/h", 3.6) : null,
-      metric("avg_cadence", "Cadencia media", "rpm"),
-      metric("max_cadence", "Cadencia máxima", "rpm"),
+      metric("avg_cadence", "Cadencia media", ""),
+      metric("max_cadence", "Cadencia máxima", ""),
       metric("lap_count", "Vueltas registradas", ""),
     ] },
     { title: "Frecuencia cardiaca", items: [
@@ -93,7 +93,7 @@ export default async function ActivityPage({ params, searchParams }: {
         <div><span>Calorías</span><strong>{formatted(activity.metrics.calories, "kcal")}</strong></div>
       </section>
       <section className="activity-detail-section" aria-labelledby="activity-detail-title">
-        <div className="activity-detail-intro"><div><h2 id="activity-detail-title">Detalle ampliado</h2><p>Datos disponibles para esta actividad, guardados localmente después de consultarlos.</p></div>{activity.detail_loaded_at ? <span>Consultado {new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota" }).format(new Date(activity.detail_loaded_at))}</span> : null}</div>
+        <div className="activity-detail-intro"><div><h2 id="activity-detail-title">Detalle ampliado</h2><p>Datos disponibles para esta actividad, guardados localmente después de consultarlos.</p></div>{activity.detail_loaded_at ? <span>Consultado {new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(activity.detail_loaded_at))} UTC</span> : null}</div>
         {detailError === "1" ? <p className="detail-alert" role="alert">No se pudo consultar el detalle. El resumen guardado sigue disponible; inténtalo de nuevo cuando Garmin responda.</p> : null}
         {activity.detail_status === "unloaded" ? <div className="detail-callout"><p>El detalle aún no se ha consultado para esta actividad.</p><form action={loadActivityDetail}><input type="hidden" name="activity_id" value={id} /><button type="submit">Cargar detalle</button></form></div> : null}
         {activity.detail_status === "empty" ? <div className="detail-callout"><p>Garmin no devolvió datos adicionales para esta actividad.</p><span>El resumen permanece disponible arriba.</span></div> : null}

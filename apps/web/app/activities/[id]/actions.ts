@@ -5,7 +5,7 @@ import { apiFetch, type ActivityDetail } from "../../api";
 
 export async function loadActivityDetail(formData: FormData) {
   const id = formData.get("activity_id");
-  if (typeof id !== "string" || !/^\d+$/.test(id)) redirect("/");
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) redirect("/");
 
   let failed = false;
   try {
