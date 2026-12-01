@@ -1,5 +1,6 @@
 import asyncio
 
+import pytest
 from sqlalchemy import func, select
 
 from apps.api.app.garmin.gateway import GarminUnavailable
@@ -103,3 +104,110 @@ def test_completed_history_only_refreshes_recent_known_page(tmp_path):
     assert gateway.calls == [0, 2]
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(Activity)) == 6
+
+
+def test_transient_read_recovers_without_replaying_committed_page(tmp_path, monkeypatch):
+    class FlakyGateway:
+        def __init__(self):
+            self.calls = []
+            self.failed = False
+
+        async def list_activities(self, start, limit):
+            self.calls.append(start)
+            if start == 1 and not self.failed:
+                self.failed = True
+                raise GarminUnavailable("Garmin temporalmente no disponible")
+            return {
+                "start": start, "count": 1, "activities": [{"id": start + 1}],
+                "has_more": start == 0, "next_start": 1 if start == 0 else None,
+            }
+
+    async def no_sleep(_delay):
+        pass
+
+    monkeypatch.setattr("apps.api.app.sync.asyncio.sleep", no_sleep)
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'flaky.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = FlakyGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota")
+    job_id = sync.create_or_resume()
+    asyncio.run(sync.run_job(job_id, page_size=1))
+
+    assert gateway.calls == [0, 1, 1]
+    with sessions() as db:
+        job = db.get(SyncJob, job_id)
+        assert (job.status, job.next_start, job.page_count, job.processed_count) == (
+            "succeeded", 2, 2, 2,
+        )
+        assert db.scalar(select(func.count()).select_from(Activity)) == 2
+
+
+@pytest.mark.parametrize("page", [
+    None,
+    {"activities": [{"id": 1}], "has_more": True, "next_start": True},
+    {"activities": [{"id": 1}], "has_more": True, "next_start": 0},
+    {"activities": [], "has_more": True, "next_start": 1},
+    {"activities": [{}], "has_more": False, "next_start": None},
+    {"start": 1, "activities": [{"id": 1}], "has_more": False},
+    {"count": 2, "activities": [{"id": 1}], "has_more": False},
+])
+def test_invalid_page_keeps_checkpoint_and_does_not_store_rows(tmp_path, page):
+    class InvalidGateway:
+        async def list_activities(self, start, limit):
+            return page
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'invalid.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    sync = SyncService(sessions, InvalidGateway(), "America/Bogota")
+    job_id = sync.create_or_resume()
+    asyncio.run(sync.run_job(job_id, page_size=1))
+
+    with sessions() as db:
+        job = db.get(SyncJob, job_id)
+        assert (job.status, job.next_start, job.page_count) == ("partial", 0, 0)
+        assert db.scalar(select(func.count()).select_from(Activity)) == 0
+
+
+def test_auth_error_is_not_retried(tmp_path):
+    class AuthGateway:
+        calls = 0
+
+        async def list_activities(self, start, limit):
+            self.calls += 1
+            raise GarminUnavailable("Garmin MCP no disponible o no autenticado")
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'auth.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = AuthGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota")
+    job_id = sync.create_or_resume()
+    asyncio.run(sync.run_job(job_id))
+
+    assert gateway.calls == 1
+    with sessions() as db:
+        assert db.get(SyncJob, job_id).status == "needs_auth"
+
+
+def test_transient_error_exhausts_attempts_without_advancing_checkpoint(tmp_path, monkeypatch):
+    class FailingGateway:
+        calls = 0
+
+        async def list_activities(self, start, limit):
+            self.calls += 1
+            raise GarminUnavailable("Servicio temporalmente no disponible")
+
+    async def no_sleep(_delay):
+        pass
+
+    monkeypatch.setattr("apps.api.app.sync.asyncio.sleep", no_sleep)
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'exhausted.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = FailingGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota")
+    job_id = sync.create_or_resume()
+    asyncio.run(sync.run_job(job_id))
+
+    assert gateway.calls == 3
+    with sessions() as db:
+        job = db.get(SyncJob, job_id)
+        assert (job.status, job.next_start, job.page_count) == ("partial", 0, 0)

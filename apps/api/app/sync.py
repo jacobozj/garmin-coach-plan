@@ -1,5 +1,7 @@
 """Durable, page-at-a-time activity sync for a single Garmin account."""
 
+import asyncio
+import random
 from datetime import datetime, timezone
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -12,6 +14,12 @@ from .persistence.models import Activity, SyncJob
 
 
 ACTIVE_STATES = ("queued", "running")
+MAX_READ_ATTEMPTS = 3
+
+
+def needs_auth(error: GarminUnavailable) -> bool:
+    message = str(error).lower()
+    return "autenticación" in message or "autenticado" in message
 
 
 def utc_now() -> datetime:
@@ -105,20 +113,35 @@ class SyncService:
                 job.updated_at = utc_now()
                 cursor = job.next_start
             try:
-                page = await self.gateway.list_activities(cursor, page_size)
+                for attempt in range(MAX_READ_ATTEMPTS):
+                    try:
+                        page = await self.gateway.list_activities(cursor, page_size)
+                        break
+                    except GarminUnavailable as exc:
+                        if needs_auth(exc) or attempt == MAX_READ_ATTEMPTS - 1:
+                            raise
+                        await asyncio.sleep(0.1 * (2 ** attempt) + random.uniform(0, 0.05))
+                if not isinstance(page, dict):
+                    raise GarminUnavailable("Página de actividades inválida")
                 items = page.get("activities")
                 if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                     raise GarminUnavailable("Página de actividades inválida")
+                if any(item.get("id") is None for item in items):
+                    raise GarminUnavailable("Actividad de Garmin sin identificador")
                 has_more = page.get("has_more")
                 next_start = page.get("next_start")
                 if not isinstance(has_more, bool):
                     raise GarminUnavailable("Paginación de Garmin inválida")
-                if has_more and (not isinstance(next_start, int) or next_start <= cursor):
+                if has_more and (not items or type(next_start) is not int or next_start <= cursor):
                     raise GarminUnavailable("Cursor de Garmin no avanza")
+                if "start" in page and (type(page["start"]) is not int or page["start"] != cursor):
+                    raise GarminUnavailable("Página de Garmin fuera de secuencia")
+                if "count" in page and (type(page["count"]) is not int or page["count"] != len(items)):
+                    raise GarminUnavailable("Conteo de actividades inconsistente")
             except GarminUnavailable as exc:
                 with self.sessions.begin() as db:
                     job = db.get(SyncJob, job_id)
-                    job.status = "needs_auth" if "autenticación" in str(exc).lower() else "partial"
+                    job.status = "needs_auth" if needs_auth(exc) else "partial"
                     job.last_error = str(exc)[:255]
                     job.updated_at = utc_now()
                 return
