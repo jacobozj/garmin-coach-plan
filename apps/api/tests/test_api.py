@@ -65,6 +65,11 @@ def test_filters_and_cached_detail(tmp_path):
     assert "metrics" in detail.json()["activity"]
     assert client.get("/api/activities/not-found").status_code == 404
 
+    strength = client.get("/api/activities/demo-103").json()["activity"]
+    assert strength["type"] == "strength_training"
+    assert strength["distance_meters"] is None
+    assert strength["metrics"]["avg_hr_bpm"] is None
+
 
 def test_sync_status_is_scoped_to_current_account(tmp_path):
     client, sync = demo_client(tmp_path)
