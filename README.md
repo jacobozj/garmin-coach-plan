@@ -63,7 +63,7 @@ Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica las migraci
 
 ## Recuperación diaria inicial
 
-La primera pulsación de «Sincronizar actividades» revisa también los últimos 90 días de sueño. Las siguientes sincronizaciones retoman desde la última ventana completada, con siete días de solapamiento; una ventana interrumpida se reanuda antes de iniciar otra. Se guardan únicamente duración (segundos), puntuación y frecuencia cardíaca en reposo cuando el resumen de Garmin las incluye. Un día sin medición queda vacío; no equivale a cero. La web muestra el progreso del job y la API sirve las métricas desde SQLite. Para probar un rango sintético en modo demo:
+La primera pulsación de «Sincronizar actividades» revisa también los últimos 90 días de sueño. Las siguientes sincronizaciones retoman desde la última ventana completada, con siete días de solapamiento; una ventana interrumpida se reanuda antes de iniciar otra. Se guardan únicamente duración (segundos), puntuación y frecuencia cardíaca en reposo cuando el resumen de Garmin las incluye. Un día sin medición queda vacío; no equivale a cero. La web muestra el progreso y un panel de los últimos siete días con su cobertura; lee la caché de SQLite, sin llamar a Garmin al cargar la página. Para probar un rango sintético en modo demo:
 
 ```powershell
 Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/recovery/sync?start_date=2026-11-23&end_date=2026-11-25'
@@ -71,6 +71,8 @@ Invoke-RestMethod 'http://127.0.0.1:8000/api/recovery?start_date=2026-11-23&end_
 ```
 
 Cada job de sincronización de recuperación admite hasta 90 días y conserva un checkpoint por fecha; la consulta `GET /api/recovery` admite hasta 31 días. Se comprobó una lectura real de una noche sin registrar sus valores. El botón «Ampliar historial de sueño» carga un tramo anterior de hasta 90 días por pulsación, hasta la fecha de la actividad más antigua guardada. Rellena huecos entre tramos completados y reanuda uno interrumpido. Para usar una fecha anterior a las actividades, indica el límite explícitamente:
+
+`GET /api/recovery/recent?days=7` devuelve el período reciente según `APP_TIMEZONE` y marca los días sin medición; admite de 1 a 31 días. El panel presenta valores faltantes como guiones y distingue el modo demo de Garmin.
 
 ```powershell
 Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/recovery/sync/older?earliest_date=2020-01-01'
