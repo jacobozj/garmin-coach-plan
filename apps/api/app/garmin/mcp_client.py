@@ -144,3 +144,30 @@ class LocalMcpGarminGateway:
         if not isinstance(payload, dict):
             raise GarminUnavailable("Respuesta de sueño inválida")
         return payload
+
+    async def get_activity(self, activity_id: str) -> dict[str, Any] | None:
+        # The pinned tool accepts an integer or its decimal string representation.
+        if not activity_id.isdecimal():
+            raise GarminUnavailable("ID de actividad Garmin inválido")
+        result = await self._request("call_tool", "get_activity", {"activity_id": activity_id})
+        blocks = [block.text for block in result.content if block.type == "text"]
+        if result.isError:
+            raise _read_error(" ".join(blocks))
+        if len(blocks) != 1:
+            raise GarminUnavailable("Respuesta de detalle inesperada")
+        if blocks[0] == f"No activity found with ID {int(activity_id)}":
+            return None
+        if blocks[0].startswith("Error retrieving activity:"):
+            raise _read_error(blocks[0])
+        try:
+            payload = json.loads(blocks[0])
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Respuesta de detalle no estructurada") from exc
+        if not isinstance(payload, dict):
+            raise GarminUnavailable("Respuesta de detalle inválida")
+        upstream_id = payload.get("id")
+        if not isinstance(upstream_id, (str, int)) or isinstance(upstream_id, bool):
+            raise GarminUnavailable("Respuesta de detalle sin ID válido")
+        if str(upstream_id) != str(int(activity_id)):
+            raise GarminUnavailable("El detalle no corresponde a la actividad solicitada")
+        return payload

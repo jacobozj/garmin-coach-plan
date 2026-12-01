@@ -19,6 +19,9 @@ export type ActivityPage = {
 export type ActivityDetail = {
   mode: "demo" | "real";
   activity: Activity & {
+    detail_status: "unloaded" | "loaded" | "empty";
+    detail_loaded_at: string | null;
+    detail: Record<string, unknown> | null;
     metrics: {
       moving_duration_seconds: number | null;
       avg_hr_bpm: number | null;

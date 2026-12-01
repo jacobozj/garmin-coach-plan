@@ -14,6 +14,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .garmin.demo import DemoGarminGateway
+from .garmin.activity_detail import curate_activity_detail
 from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .persistence.database import make_session_factory
@@ -61,6 +62,7 @@ def create_app(
     recovery_sync = RecoverySyncService(sessions, gateway, account_id)
     tasks: set[asyncio.Task] = set()
     mcp_start_task: asyncio.Task | None = None
+    detail_sync_lock = asyncio.Lock()
 
     async def run_activity_job(job_id: str) -> None:
         if mcp_start_task is not None:
@@ -209,7 +211,42 @@ def create_app(
                     "calories": source.get("calories"),
                 }.items()
             }
+            detail["detail_status"] = (
+                "unloaded" if row.detail_loaded_at is None else "empty" if row.detail_json is None else "loaded"
+            )
+            detail["detail_loaded_at"] = utc_isoformat(row.detail_loaded_at)
+            detail["detail"] = row.detail_json
             return {"mode": mode, "activity": detail}
+
+    @app.post("/api/activities/{activity_id}/detail-sync")
+    async def sync_activity_detail(activity_id: str) -> dict:
+        # Serialize same-process requests so two clicks cannot issue duplicate reads.
+        async with detail_sync_lock:
+            with sessions() as db:
+                row = db.scalar(select(Activity).where(
+                    Activity.account_id == account_id, Activity.external_id == activity_id,
+                ))
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Actividad no encontrada")
+                if row.detail_loaded_at is not None:
+                    return activity_detail(activity_id)
+            if mcp_start_task is not None:
+                await mcp_start_task
+            try:
+                upstream = await gateway.get_activity(activity_id)
+                curated = None if upstream is None else curate_activity_detail(upstream, activity_id)
+            except GarminUnavailable as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            with sessions.begin() as db:
+                row = db.scalar(select(Activity).where(
+                    Activity.account_id == account_id, Activity.external_id == activity_id,
+                ))
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Actividad no encontrada")
+                if row.detail_loaded_at is None:
+                    row.detail_json = curated
+                    row.detail_loaded_at = datetime.now(timezone.utc)
+        return activity_detail(activity_id)
 
     @app.post("/api/sync", status_code=202)
     async def start_sync() -> dict:

@@ -23,6 +23,14 @@ class DemoGarminGateway:
                 },
             ),
             Capability(
+                name="get_activity",
+                effect="read",
+                input_schema={
+                    "type": "object", "properties": {"activity_id": {"type": "string"}},
+                    "required": ["activity_id"],
+                },
+            ),
+            Capability(
                 name="get_sleep_summary",
                 effect="read",
                 input_schema={"type": "object", "properties": {"date": {"type": "string"}}},
@@ -45,3 +53,17 @@ class DemoGarminGateway:
     async def get_sleep_summary(self, day: date) -> dict | None:
         summaries = json.loads(_SLEEP_FIXTURE.read_text(encoding="utf-8"))
         return summaries.get(day.isoformat())
+
+    async def get_activity(self, activity_id: str) -> dict | None:
+        activities = json.loads(_FIXTURE.read_text(encoding="utf-8"))["activities"]
+        for activity in activities:
+            if str(activity.get("id")) == activity_id:
+                return {
+                    "id": activity_id,
+                    "name": activity.get("name", "Actividad sintética"),
+                    "description": "Detalle sintético de demostración",
+                    "duration_seconds": activity.get("duration_seconds"),
+                    "distance_meters": activity.get("distance_meters"),
+                    "avg_hr_bpm": activity.get("avg_hr_bpm"),
+                }
+        return None
