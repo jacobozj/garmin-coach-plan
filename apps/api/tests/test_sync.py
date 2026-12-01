@@ -72,7 +72,7 @@ def test_running_job_recovers_after_process_restart(tmp_path):
         assert db.get(SyncJob, job_id).status == "queued"
 
 
-def test_completed_history_only_refreshes_recent_known_page(tmp_path):
+def test_missing_dates_require_full_incremental_scan(tmp_path):
     class HistoryGateway:
         def __init__(self):
             self.calls = []
@@ -96,14 +96,53 @@ def test_completed_history_only_refreshes_recent_known_page(tmp_path):
 
     gateway.calls.clear()
     asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
-    assert gateway.calls == [0]
+    assert gateway.calls == [0, 2, 4]
 
     gateway.ids.insert(0, 6)
     gateway.calls.clear()
     asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
-    assert gateway.calls == [0, 2]
+    assert gateway.calls == [0, 2, 4]
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(Activity)) == 6
+
+
+def test_incremental_date_overlap_finds_late_activity_after_known_first_page(tmp_path):
+    class DatedHistoryGateway:
+        def __init__(self):
+            self.calls = []
+            self.ids = [5, 4, 3, 2, 1]
+            self.dates = {
+                5: "2026-11-30", 4: "2026-11-20", 3: "2026-10-15",
+                2: "2026-10-01", 1: "2026-09-01", 6: "2026-11-10",
+            }
+
+        async def list_activities(self, start, limit):
+            self.calls.append(start)
+            items = [
+                {"id": item, "start_time": f"{self.dates[item]} 07:00:00"}
+                for item in self.ids[start:start + limit]
+            ]
+            next_start = start + limit if start + limit < len(self.ids) else None
+            return {"activities": items, "has_more": next_start is not None, "next_start": next_start}
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'overlap.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = DatedHistoryGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota")
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    assert gateway.calls == [0, 2, 4]
+
+    gateway.calls.clear()
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    assert gateway.calls == [0, 2]
+
+    gateway.ids.insert(2, 6)
+    gateway.calls.clear()
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    assert gateway.calls == [0, 2, 4]
+    with sessions() as db:
+        assert db.scalar(select(func.count()).select_from(Activity)) == 6
+        assert db.scalar(select(Activity).where(Activity.external_id == "6")).local_date.isoformat() == "2026-11-10"
 
 
 def test_transient_read_recovers_without_replaying_committed_page(tmp_path, monkeypatch):

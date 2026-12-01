@@ -2,11 +2,11 @@
 
 import asyncio
 import random
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .garmin.gateway import GarminGateway, GarminUnavailable
@@ -15,6 +15,7 @@ from .persistence.models import Activity, SyncJob
 
 ACTIVE_STATES = ("queued", "running")
 MAX_READ_ATTEMPTS = 3
+RECENT_OVERLAP_DAYS = 30
 
 
 def needs_auth(error: GarminUnavailable) -> bool:
@@ -104,6 +105,11 @@ class SyncService:
                     SyncJob.id != job_id,
                 ).limit(1))
             )
+            latest_date = db.scalar(select(func.max(Activity.local_date)).where(
+                Activity.account_id == self.account_id,
+            )) if incremental else None
+            overlap_start = latest_date - timedelta(days=RECENT_OVERLAP_DAYS) if latest_date else None
+        all_pages_dated = True
         while True:
             with self.sessions.begin() as db:
                 job = db.get(SyncJob, job_id)
@@ -147,12 +153,14 @@ class SyncService:
                 return
             with self.sessions.begin() as db:
                 job = db.get(SyncJob, job_id)
+                normalized_items = [normalize_activity(item, self.zone) for item in items]
+                page_dates = [item["local_date"] for item in normalized_items]
+                all_pages_dated = all_pages_dated and all(day is not None for day in page_dates)
                 known_ids = set(db.scalars(select(Activity.external_id).where(
                     Activity.account_id == self.account_id,
                     Activity.external_id.in_(str(item["id"]) for item in items if item.get("id") is not None),
                 )).all())
-                for item in items:
-                    normalized = normalize_activity(item, self.zone)
+                for normalized in normalized_items:
                     if normalized is None:
                         continue
                     existing = db.scalar(select(Activity).where(
@@ -167,11 +175,12 @@ class SyncService:
                 job.page_count += 1
                 job.processed_count += len(items)
                 job.next_start = next_start if next_start is not None else cursor + len(items)
-                # Refresh one fully known page, then stop. New activities on the
-                # first page still allow the next page to be checked for overlap.
-                reached_known_page = incremental and bool(items) and all(
+                # Garmin lists newest first. Scan through the recent date window
+                # and one entirely older, known page before stopping early.
+                # Missing dates disable the shortcut, so no unknown pages are skipped.
+                reached_known_page = overlap_start is not None and all_pages_dated and bool(items) and all(
                     str(item.get("id")) in known_ids for item in items
-                )
+                ) and all(day < overlap_start for day in page_dates)
                 job.status = "running" if has_more and not reached_known_page else "succeeded"
                 job.last_error = None
                 job.updated_at = utc_now()
