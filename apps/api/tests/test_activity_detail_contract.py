@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 
+from apps.api.app.garmin.activity_detail import curate_activity_detail
+
 
 ROOT = Path(__file__).resolve().parents[3]
 SNAPSHOT = ROOT / "docs/contracts/garmin_read_tools.json"
@@ -44,3 +46,8 @@ def test_activity_detail_examples_are_synthetic_and_keep_missing_metrics_missing
         for payload in cases.values()
         for key in payload
     )
+
+
+def test_activity_detail_ignores_numeric_values_outside_float_range():
+    detail = curate_activity_detail({"id": 910003, "avg_hr_bpm": 10**400}, "910003")
+    assert detail == {"id": 910003}

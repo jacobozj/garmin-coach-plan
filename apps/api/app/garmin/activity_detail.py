@@ -42,8 +42,13 @@ def curate_activity_detail(payload: dict[str, Any], external_id: str) -> dict[st
             result[key] = payload[key]
     for key in NUMBER_FIELDS:
         value = payload.get(key)
-        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-            result[key] = value
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            try:
+                finite = math.isfinite(value)
+            except OverflowError:
+                finite = False
+            if finite:
+                result[key] = value
     for key in BOOLEAN_FIELDS:
         if isinstance(payload.get(key), bool):
             result[key] = payload[key]
