@@ -6,7 +6,7 @@
 **Runtime:** Python >=3.10; aplicación local con Python 3.12+.  
 **Dependencias principales declaradas en ese SHA:** `garminconnect==0.3.2`, `mcp>=1.28.1,<2`, `fitparse>=1.2.0`, `requests==2.33.0`, `python-dotenv==1.2.2`.
 
-El extra Python `[garmin]` instala ese commit directamente y el backend lo inicia como subproceso MCP por `stdio`. No se copia ni modifica el core. El servidor registra herramientas antes de que termine el login; `tools/list` puede funcionar sin sesión Garmin, pero una llamada real de lectura requiere autenticación. La allowlist de runtime de actividades contiene `get_activities`, `get_activity`, `get_full_name`, `get_user_profile`, `get_unit_system` y `get_heart_rate_zones`; `get_sleep_summary` se auditó por separado para la integración de recuperación.
+El extra Python `[garmin]` instala ese commit directamente y el backend lo inicia como subproceso MCP por `stdio`. No se copia ni modifica el core. El servidor registra herramientas antes de que termine el login; `tools/list` puede funcionar sin sesión Garmin, pero una llamada real de lectura requiere autenticación. La allowlist de runtime contiene `get_activities`, `get_activity`, `get_full_name`, `get_user_profile`, `get_unit_system`, `get_heart_rate_zones` y `get_sleep_summary`.
 
 ## Matriz de capacidades comprobadas en código upstream
 
@@ -15,7 +15,7 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 | Listar actividades paginadas | `get_activities(start, limit)`; límite upstream 100 | Integrada y comprobada con cuenta autorizada. |
 | Detalle de actividad | `get_activity` | Disponible upstream; aún no integrada. |
 | Perfil y unidades | `get_user_profile`, `get_unit_system`, otras | Disponible upstream; aún no integrada. |
-| Resumen de sueño diario | `get_sleep_summary(date)` | Contrato de solo lectura auditado en el SHA fijado; aún sin lectura real de cuenta. |
+| Resumen de sueño diario | `get_sleep_summary(date)` | Integrado en modo demo y gateway de solo lectura; aún sin lectura real de cuenta. |
 | Métricas de salud y entrenamiento | Herramientas `get_*` por dominio | Disponibles según datos de Garmin; aún no integradas ni verificadas con cuenta. |
 | Descargar FIT/GPX/TCX | `download_activity_file` | Disponible upstream; no habilitada. Escribe archivo local. |
 | Crear workout | `upload_workout` | Disponible upstream; escritura deshabilitada en esta fase. |

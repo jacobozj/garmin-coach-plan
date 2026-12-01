@@ -511,7 +511,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [x] Modelos SQL, migraciones y normalización básica de actividades.
 - [x] Jobs persistentes de sincronización histórica/incremental.
 - [x] Paginación, checkpoints, UPSERT, rate limits y errores.
-- [ ] API de actividades, recuperación básica y estado sync (pendiente recuperación diaria).
+- [x] API de actividades, recuperación básica y estado sync (resumen de sueño; otros indicadores pendientes).
 - [x] Fixtures y pruebas de reinicio, datos ausentes y duplicados.
 **Salida:** historial visible y durable; repetir una sync no multiplica registros; reiniciar reanuda.
 
