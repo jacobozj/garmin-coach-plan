@@ -1,0 +1,12 @@
+{
+  "start": 0,
+  "limit": 20,
+  "count": 3,
+  "has_more": false,
+  "next_start": null,
+  "activities": [
+    {"id": "demo-101", "name": "Ruta de ejemplo", "type": "cycling", "start_time": "2026-11-25 07:00:00", "distance_meters": 42000, "duration_seconds": 6200},
+    {"id": "demo-102", "name": "Carrera de ejemplo", "type": "running", "start_time": "2026-11-23 06:30:00", "distance_meters": 8000, "duration_seconds": 2900},
+    {"id": "demo-103", "name": "Fuerza de ejemplo", "type": "strength_training", "start_time": "2026-11-21 18:00:00", "distance_meters": null, "duration_seconds": 2700}
+  ]
+}

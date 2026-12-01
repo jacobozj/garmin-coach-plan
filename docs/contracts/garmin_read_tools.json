@@ -1,0 +1,93 @@
+{
+  "upstream_sha": "a2ca5fcac34524b83814fe2fcf3d479f8a75983f",
+  "transport": "stdio",
+  "tools": [
+    {
+      "name": "get_activities",
+      "input_schema": {
+        "properties": {
+          "start": {
+            "default": 0,
+            "title": "Start",
+            "type": "integer"
+          },
+          "limit": {
+            "default": 20,
+            "title": "Limit",
+            "type": "integer"
+          }
+        },
+        "title": "get_activitiesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_activity",
+      "input_schema": {
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Activity Id"
+          }
+        },
+        "required": [
+          "activity_id"
+        ],
+        "title": "get_activityArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_full_name",
+      "input_schema": {
+        "properties": {},
+        "title": "get_full_nameArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_heart_rate_zones",
+      "input_schema": {
+        "properties": {
+          "sport": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Sport"
+          }
+        },
+        "title": "get_heart_rate_zonesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_unit_system",
+      "input_schema": {
+        "properties": {},
+        "title": "get_unit_systemArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_user_profile",
+      "input_schema": {
+        "properties": {},
+        "title": "get_user_profileArguments",
+        "type": "object"
+      }
+    }
+  ]
+}

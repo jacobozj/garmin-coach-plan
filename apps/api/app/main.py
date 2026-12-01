@@ -1,0 +1,139 @@
+"""Garmin Coach API: cached activities and durable sync jobs."""
+
+import asyncio
+import hmac
+import os
+from contextlib import asynccontextmanager
+from dataclasses import asdict
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from .garmin.demo import DemoGarminGateway
+from .garmin.gateway import GarminGateway, GarminUnavailable
+from .garmin.mcp_client import LocalMcpGarminGateway
+from .persistence.database import make_session_factory
+from .persistence.models import Activity, SyncJob
+from .sync import SyncService, job_dict
+
+
+def create_app(
+    gateway: GarminGateway | None = None,
+    sessions: sessionmaker[Session] | None = None,
+) -> FastAPI:
+    mode = os.getenv("GARMIN_MODE", "demo").lower()
+    if mode not in {"demo", "real"}:
+        raise ValueError("GARMIN_MODE must be demo or real")
+    environment = os.getenv("APP_ENV", "local").lower()
+    if environment not in {"local", "cloud"}:
+        raise ValueError("APP_ENV must be local or cloud")
+    internal_token = os.getenv("INTERNAL_API_TOKEN", "")
+    if environment == "cloud" and len(internal_token) < 32:
+        raise ValueError("INTERNAL_API_TOKEN must contain at least 32 characters in cloud mode")
+    if gateway is None:
+        gateway = (
+            DemoGarminGateway() if mode == "demo" else LocalMcpGarminGateway()
+        )
+    sessions = sessions or make_session_factory()
+    account_id = "demo" if mode == "demo" else "primary"
+    sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
+    tasks: set[asyncio.Task] = set()
+
+    def launch(job_id: str) -> None:
+        if any(not task.done() and task.get_name() == job_id for task in tasks):
+            return
+        task = asyncio.create_task(sync.run_job(job_id), name=job_id)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if isinstance(gateway, LocalMcpGarminGateway):
+            try:
+                await gateway.start()
+            except GarminUnavailable:
+                pass  # Cached activities remain readable; /api/connection explains the state.
+        for job_id in sync.recover_interrupted():
+            launch(job_id)
+        yield
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if isinstance(gateway, LocalMcpGarminGateway):
+            await gateway.close()
+
+    app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def require_internal_token(request: Request, call_next):
+        if environment == "cloud" and request.url.path != "/healthz":
+            supplied = request.headers.get("authorization", "")
+            if not hmac.compare_digest(supplied, f"Bearer {internal_token}"):
+                return JSONResponse(status_code=401, content={"detail": "No autorizado"})
+        return await call_next(request)
+
+    @app.get("/healthz")
+    async def healthz() -> dict:
+        return {"status": "ok", "mode": mode}
+
+    @app.get("/api/capabilities")
+    async def capabilities() -> dict:
+        try:
+            tools = await gateway.capabilities()
+        except GarminUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"mode": mode, "tools": [asdict(tool) for tool in tools]}
+
+    @app.get("/api/connection")
+    def connection() -> dict:
+        if isinstance(gateway, LocalMcpGarminGateway):
+            return {"mode": mode, **gateway.connection_status()}
+        return {"mode": "demo", "mcp_ready": False, "garmin_tokens_present": False}
+
+    @app.get("/api/activities")
+    def activities(
+        offset: int = Query(default=0, ge=0),
+        limit: int = Query(default=20, ge=1, le=100),
+    ) -> dict:
+        with sessions() as db:
+            total = db.scalar(select(func.count()).select_from(Activity).where(Activity.account_id == account_id)) or 0
+            rows = db.scalars(
+                select(Activity).where(Activity.account_id == account_id).order_by(Activity.start_utc.desc(), Activity.id.desc())
+                .offset(offset).limit(limit)
+            ).all()
+            return {
+                "mode": mode, "source": "synthetic" if mode == "demo" else "garmin",
+                "total": total, "offset": offset, "limit": limit,
+                "activities": [
+                    {
+                        "id": row.external_id, "name": row.name, "type": row.sport,
+                        "start_utc": row.start_utc.isoformat() if row.start_utc else None,
+                        "local_date": row.local_date.isoformat() if row.local_date else None,
+                        "duration_seconds": row.duration_s, "distance_meters": row.distance_m,
+                    }
+                    for row in rows
+                ],
+            }
+
+    @app.post("/api/sync", status_code=202)
+    async def start_sync() -> dict:
+        job_id = sync.create_or_resume()
+        launch(job_id)
+        with sessions() as db:
+            return job_dict(db.get(SyncJob, job_id))
+
+    @app.get("/api/sync/{job_id}")
+    def sync_status(job_id: str) -> dict:
+        with sessions() as db:
+            job = db.get(SyncJob, job_id)
+            if job is None:
+                raise HTTPException(status_code=404, detail="Sincronización no encontrada")
+            return job_dict(job)
+
+    return app
+
+
+app = create_app()

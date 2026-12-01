@@ -1,0 +1,14 @@
+# Prioridad local y despliegue posterior
+
+**Decisión actual:** primero construir una aplicación que funcione en el computador del usuario: Next.js como interfaz, FastAPI como API local y `Taxuspt/garmin_mcp` como proceso hijo MCP por `stdio`. No se usan contenedores. SQLite conserva una caché de actividades; ampliar almacenamiento y elegir alojamiento remoto son decisiones posteriores.
+
+```text
+Navegador local → Next.js (localhost:3000) → FastAPI (127.0.0.1:8000)
+                                                └─ SDK MCP → garmin_mcp (stdio) → Garmin Connect
+SQLite local: data/garmin_coach.db
+Tokens privados: AppData/Local/GarminCoach/tokens
+```
+
+La interfaz prioriza botones y vistas: estado de conexión, sincronización y actividades. El chat en lenguaje natural permanece posterior al MVP. El login Garmin usa `garmin-mcp-auth` del SHA upstream fijado; credenciales y MFA se introducen en una terminal local, nunca en la web ni en el chat. Tras autenticar, se reinicia la API para que MCP cargue los tokens.
+
+Para una futura PWA remota, reevaluar Vercel para Next.js y un host Python persistente para API + MCP sin exigir contenedores. Antes de publicar datos reales habrá que implementar autenticación de usuario, HTTPS, respaldo/restauración y almacenamiento persistente de datos y tokens. No hay servicios externos contratados ni desplegados.

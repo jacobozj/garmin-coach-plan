@@ -1,0 +1,64 @@
+# Garmin Coach Plan
+
+Aplicación local para consultar Garmin Connect mediante [Taxuspt/garmin_mcp](https://github.com/Taxuspt/garmin_mcp) desde una interfaz propia. Usa Next.js para la web y FastAPI como cliente MCP por `stdio`. No requiere Docker. La interfaz inicial ofrece estado de conexión, sincronización manual y listado de actividades; el chat y el análisis avanzado vendrán después.
+
+## Probar la interfaz en modo demo
+
+Requiere Python 3.12+ y Node.js 22. Abrir PowerShell en la raíz del proyecto y usar dos terminales:
+
+**Terminal 1 — API**
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python -m pip install -e '.[test]'
+.\.venv\Scripts\python -m apps.api.app.serve
+```
+
+**Terminal 2 — web**
+
+```powershell
+cd apps/web
+npm ci
+npm run dev
+```
+
+Abrir **http://localhost:3000** y pulsar «Sincronizar actividades». Aparecerán tres actividades sintéticas con etiqueta de demostración. La API está en `http://127.0.0.1:8000/docs`. En demo, SQLite guarda la caché en `data/garmin_demo.db`.
+
+## Conectar Garmin en este computador
+
+1. Cerrar la API demo si está corriendo. En la raíz, instalar la integración upstream fijada al SHA de [docs/upstream.md](docs/upstream.md):
+
+   ```powershell
+   .\.venv\Scripts\python -m pip install -e '.[test,garmin]'
+   ```
+
+2. Autenticarte de forma interactiva:
+
+   ```powershell
+   .\scripts\connect-garmin.ps1
+   ```
+
+   El comando oficial `garmin-mcp-auth` te pedirá credenciales y, si aplica, el código MFA **en esa terminal**. No los escribas en la web ni en el chat. Los tokens se guardan fuera del repositorio, en `%LOCALAPPDATA%\GarminCoach\tokens`. Para comprobarlos después: `.\scripts\connect-garmin.ps1 -Verify`.
+
+3. Si aún no existe `.env`, copiar `.env.example` a `.env`. Editar `GARMIN_MODE=real` y dejar `DATABASE_URL=` vacío para usar la base real separada. Si ya tienes un `.env` de una versión anterior, edítalo sin sobrescribirlo. Después arrancar la API:
+
+   ```powershell
+   Copy-Item .env.example .env  # Solo si todavía no existe
+   # Editar .env: GARMIN_MODE=real; DATABASE_URL=
+   .\.venv\Scripts\python -m apps.api.app.serve
+   ```
+
+4. Dejar `npm run dev` activo en la segunda terminal y abrir **http://localhost:3000**. La pantalla mostrará si detecta tokens y si el subproceso MCP inició. Pulsar «Sincronizar actividades» y consultar el estado; los datos reales se guardan en `data/garmin_real.db`, separados de la demo.
+
+Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y reiniciar la API. El SDK solo registra herramientas de lectura en esta etapa. No se envían workouts ni se modifican datos de Garmin.
+
+## Verificaciones
+
+```powershell
+.\.venv\Scripts\python -m pytest -q
+cd apps/web
+npm run typecheck
+npm run build
+```
+
+Los detalles del producto están en [GARMIN_COACH_PLAN.md](GARMIN_COACH_PLAN.md). [docs/deployment.md](docs/deployment.md) registra la prioridad local y los temas pospuestos. La aplicación actual escucha en loopback; no la publiques con datos reales hasta implementar autenticación de usuario, HTTPS y respaldos.

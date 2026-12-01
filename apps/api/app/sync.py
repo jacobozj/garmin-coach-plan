@@ -1,0 +1,146 @@
+"""Durable, page-at-a-time activity sync for a single Garmin account."""
+
+from datetime import datetime, timezone
+from uuid import uuid4
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from .garmin.gateway import GarminGateway, GarminUnavailable
+from .persistence.models import Activity, SyncJob
+
+
+ACTIVE_STATES = ("queued", "running")
+
+
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def normalize_activity(source: dict, zone: ZoneInfo) -> dict | None:
+    external_id = source.get("id")
+    if external_id is None:
+        return None
+    raw_start = source.get("start_time")
+    start_utc = local_date = None
+    if isinstance(raw_start, str):
+        try:
+            parsed = datetime.fromisoformat(raw_start)
+            aware = parsed.replace(tzinfo=zone) if parsed.tzinfo is None else parsed
+            start_utc = aware.astimezone(timezone.utc)
+            local_date = aware.astimezone(zone).date()
+        except ValueError:
+            pass
+    return {
+        "external_id": str(external_id),
+        "name": str(source.get("name") or "Actividad sin nombre")[:255],
+        "sport": str(source["type"])[:100] if source.get("type") else None,
+        "start_utc": start_utc,
+        "local_date": local_date,
+        "duration_s": source.get("duration_seconds"),
+        "distance_m": source.get("distance_meters"),
+        "source_json": source,
+        "updated_at": utc_now(),
+    }
+
+
+class SyncService:
+    def __init__(self, sessions: sessionmaker[Session], gateway: GarminGateway, timezone_name: str, account_id: str = "primary"):
+        self.sessions = sessions
+        self.gateway = gateway
+        self.zone = ZoneInfo(timezone_name)
+        self.account_id = account_id
+
+    def create_or_resume(self) -> str:
+        with self.sessions.begin() as db:
+            active = db.scalar(
+                select(SyncJob).where(SyncJob.account_id == self.account_id, SyncJob.status.in_(ACTIVE_STATES))
+                .order_by(SyncJob.created_at.desc())
+            )
+            if active:
+                return active.id
+            partial = db.scalar(
+                select(SyncJob).where(SyncJob.account_id == self.account_id, SyncJob.status.in_(("partial", "needs_auth")))
+                .order_by(SyncJob.created_at.desc())
+            )
+            if partial:
+                partial.status = "queued"
+                partial.last_error = None
+                partial.updated_at = utc_now()
+                return partial.id
+            job = SyncJob(
+                id=str(uuid4()), account_id=self.account_id, status="queued", next_start=0,
+                page_count=0, processed_count=0, last_error=None,
+                created_at=utc_now(), updated_at=utc_now(),
+            )
+            db.add(job)
+            return job.id
+
+    def recover_interrupted(self) -> list[str]:
+        with self.sessions.begin() as db:
+            jobs = db.scalars(select(SyncJob).where(SyncJob.account_id == self.account_id, SyncJob.status.in_(ACTIVE_STATES))).all()
+            for job in jobs:
+                job.status = "queued"
+                job.updated_at = utc_now()
+            return [job.id for job in jobs]
+
+    async def run_job(self, job_id: str, page_size: int = 100) -> None:
+        while True:
+            with self.sessions.begin() as db:
+                job = db.get(SyncJob, job_id)
+                if job is None or job.status not in ACTIVE_STATES:
+                    return
+                job.status = "running"
+                job.updated_at = utc_now()
+                cursor = job.next_start
+            try:
+                page = await self.gateway.list_activities(cursor, page_size)
+                items = page.get("activities")
+                if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
+                    raise GarminUnavailable("Página de actividades inválida")
+                has_more = page.get("has_more")
+                next_start = page.get("next_start")
+                if not isinstance(has_more, bool):
+                    raise GarminUnavailable("Paginación de Garmin inválida")
+                if has_more and (not isinstance(next_start, int) or next_start <= cursor):
+                    raise GarminUnavailable("Cursor de Garmin no avanza")
+            except GarminUnavailable as exc:
+                with self.sessions.begin() as db:
+                    job = db.get(SyncJob, job_id)
+                    job.status = "needs_auth" if "autenticación" in str(exc).lower() else "partial"
+                    job.last_error = str(exc)[:255]
+                    job.updated_at = utc_now()
+                return
+            with self.sessions.begin() as db:
+                job = db.get(SyncJob, job_id)
+                for item in items:
+                    normalized = normalize_activity(item, self.zone)
+                    if normalized is None:
+                        continue
+                    existing = db.scalar(select(Activity).where(
+                        Activity.account_id == self.account_id,
+                        Activity.external_id == normalized["external_id"],
+                    ))
+                    if existing is None:
+                        db.add(Activity(account_id=self.account_id, **normalized))
+                    else:
+                        for key, value in normalized.items():
+                            setattr(existing, key, value)
+                job.page_count += 1
+                job.processed_count += len(items)
+                job.next_start = next_start if next_start is not None else cursor + len(items)
+                job.status = "running" if has_more else "succeeded"
+                job.last_error = None
+                job.updated_at = utc_now()
+                done = job.status == "succeeded"
+            if done:
+                return
+
+
+def job_dict(job: SyncJob) -> dict:
+    return {
+        "id": job.id, "status": job.status, "next_start": job.next_start,
+        "page_count": job.page_count, "processed_count": job.processed_count,
+        "last_error": job.last_error, "updated_at": job.updated_at.isoformat(),
+    }

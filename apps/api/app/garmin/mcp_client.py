@@ -1,0 +1,112 @@
+"""Read-only MCP stdio client for the pinned Taxuspt/garmin_mcp package."""
+
+import asyncio
+import json
+import logging
+import os
+import sys
+from contextlib import AsyncExitStack
+from pathlib import Path
+from typing import Any
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from .gateway import Capability, GarminUnavailable, classify
+
+
+logger = logging.getLogger(__name__)
+
+
+READ_ALLOWLIST = "get_activities,get_activity,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones"
+
+
+def token_directory() -> Path:
+    configured = os.getenv("GARMIN_TOKEN_DIR")
+    if configured:
+        return Path(configured).expanduser().resolve()
+    base = os.getenv("LOCALAPPDATA")
+    return (Path(base) if base else Path.home() / ".local" / "share") / "GarminCoach" / "tokens"
+
+
+class LocalMcpGarminGateway:
+    def __init__(self, token_dir: Path | None = None):
+        self.token_dir = token_dir or token_directory()
+        self._stack: AsyncExitStack | None = None
+        self._session: ClientSession | None = None
+        self._lock = asyncio.Lock()
+
+    async def start(self) -> None:
+        if self._session is not None:
+            return
+        env = os.environ.copy()
+        for key in ("GARMIN_EMAIL", "GARMIN_PASSWORD", "GARMIN_EMAIL_FILE", "GARMIN_PASSWORD_FILE"):
+            env.pop(key, None)
+        env["GARMINTOKENS"] = str(self.token_dir)
+        env["GARMIN_MCP_TRANSPORT"] = "stdio"
+        env["GARMIN_ENABLED_TOOLS"] = READ_ALLOWLIST
+        params = StdioServerParameters(command=sys.executable, args=["-m", "garmin_mcp"], env=env)
+        stack = AsyncExitStack()
+        try:
+            read, write = await stack.enter_async_context(stdio_client(params))
+            session = await stack.enter_async_context(ClientSession(read, write))
+            await session.initialize()
+        except Exception as exc:
+            await stack.aclose()
+            logger.warning("Garmin MCP startup failed: %s", type(exc).__name__)
+            raise GarminUnavailable("No se pudo iniciar Garmin MCP local") from exc
+        self._stack = stack
+        self._session = session
+
+    async def close(self) -> None:
+        stack, self._stack = self._stack, None
+        self._session = None
+        if stack is not None:
+            await stack.aclose()
+
+    def connection_status(self) -> dict[str, Any]:
+        return {
+            "mcp_ready": self._session is not None,
+            "garmin_tokens_present": (self.token_dir / "garmin_tokens.json").is_file(),
+        }
+
+    async def _request(self, method: str, *args: Any) -> Any:
+        if self._session is None:
+            raise GarminUnavailable("Garmin MCP local no está disponible; instala el extra [garmin] y reinicia la API")
+        try:
+            async with self._lock:
+                if method == "list_tools":
+                    return await self._session.list_tools()
+                if method == "call_tool":
+                    return await self._session.call_tool(*args)
+        except Exception as exc:
+            logger.warning("Garmin MCP request failed: %s", type(exc).__name__)
+            raise GarminUnavailable("Garmin MCP no disponible o no autenticado") from exc
+        raise ValueError("Unsupported MCP operation")
+
+    async def capabilities(self) -> list[Capability]:
+        result = await self._request("list_tools")
+        return [
+            Capability(name=tool.name, effect=classify(tool.name), input_schema=tool.inputSchema)
+            for tool in result.tools
+        ]
+
+    async def list_activities(self, start: int, limit: int) -> dict[str, Any]:
+        # Only a hardcoded read tool may be called; never forward arbitrary names.
+        result = await self._request("call_tool", "get_activities", {"start": start, "limit": limit})
+        if result.isError:
+            raise GarminUnavailable("Garmin rechazó la lectura; verifica la autenticación")
+        blocks = [block.text for block in result.content if block.type == "text"]
+        if len(blocks) != 1:
+            raise GarminUnavailable("Respuesta de actividades inesperada")
+        if blocks[0].startswith("No activities found at index "):
+            return {"start": start, "limit": limit, "count": 0, "has_more": False, "next_start": None, "activities": []}
+        try:
+            payload = json.loads(blocks[0])
+        except json.JSONDecodeError as exc:
+            if blocks[0].startswith("Error retrieving activities:"):
+                raise GarminUnavailable("Garmin no pudo completar la lectura; verifica la autenticación") from exc
+            raise GarminUnavailable("Respuesta de actividades no estructurada") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("activities"), list):
+            raise GarminUnavailable("Respuesta de actividades sin lista válida")
+        return payload
