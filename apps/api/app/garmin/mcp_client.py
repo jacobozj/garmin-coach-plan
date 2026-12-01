@@ -21,6 +21,16 @@ logger = logging.getLogger(__name__)
 READ_ALLOWLIST = "get_activities,get_activity,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones"
 
 
+def _read_error(message: str) -> GarminUnavailable:
+    """Map upstream text failures to safe, actionable categories."""
+    lowered = message.casefold()
+    if any(marker in lowered for marker in ("429", "too many requests", "rate limit")):
+        return GarminUnavailable("Garmin limitó las solicitudes; intenta reanudar la sincronización más tarde")
+    if any(marker in lowered for marker in ("401", "unauthorized", "login", "token", "authentication", "autenticación")):
+        return GarminUnavailable("Garmin rechazó la lectura; verifica la autenticación")
+    return GarminUnavailable("Garmin no pudo completar la lectura; intenta reanudar la sincronización")
+
+
 def token_directory() -> Path:
     configured = os.getenv("GARMIN_TOKEN_DIR")
     if configured:
@@ -94,18 +104,18 @@ class LocalMcpGarminGateway:
     async def list_activities(self, start: int, limit: int) -> dict[str, Any]:
         # Only a hardcoded read tool may be called; never forward arbitrary names.
         result = await self._request("call_tool", "get_activities", {"start": start, "limit": limit})
-        if result.isError:
-            raise GarminUnavailable("Garmin rechazó la lectura; verifica la autenticación")
         blocks = [block.text for block in result.content if block.type == "text"]
+        if result.isError:
+            raise _read_error(" ".join(blocks))
         if len(blocks) != 1:
             raise GarminUnavailable("Respuesta de actividades inesperada")
-        if blocks[0].startswith("No activities found at index "):
+        if blocks[0] == f"No activities found at index {start}":
             return {"start": start, "limit": limit, "count": 0, "has_more": False, "next_start": None, "activities": []}
+        if blocks[0].startswith("Error retrieving activities:"):
+            raise _read_error(blocks[0])
         try:
             payload = json.loads(blocks[0])
         except json.JSONDecodeError as exc:
-            if blocks[0].startswith("Error retrieving activities:"):
-                raise GarminUnavailable("Garmin no pudo completar la lectura; verifica la autenticación") from exc
             raise GarminUnavailable("Respuesta de actividades no estructurada") from exc
         if not isinstance(payload, dict) or not isinstance(payload.get("activities"), list):
             raise GarminUnavailable("Respuesta de actividades sin lista válida")

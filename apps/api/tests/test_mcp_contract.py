@@ -3,6 +3,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from apps.api.app.garmin.gateway import GarminUnavailable
 from apps.api.app.garmin.mcp_client import LocalMcpGarminGateway
 
@@ -51,3 +53,49 @@ def test_upstream_plain_text_failure_is_not_treated_as_success(tmp_path):
         assert "autenticación" in str(exc)
     else:
         raise AssertionError("An upstream text error must fail the read")
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("Error retrieving activities: 429 Too Many Requests", "limitó las solicitudes"),
+        ("Error retrieving activities: login failed", "autenticación"),
+        ("Error retrieving activities: connection timed out", "reanudar la sincronización"),
+    ],
+)
+def test_upstream_text_errors_are_classified_without_exposing_details(tmp_path, message, expected):
+    class FailedGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            return SimpleNamespace(
+                isError=False,
+                content=[SimpleNamespace(type="text", text=message)],
+            )
+
+    with pytest.raises(GarminUnavailable, match=expected) as error:
+        asyncio.run(FailedGateway(tmp_path).list_activities(0, 1))
+    assert message not in str(error.value)
+
+
+def test_mcp_error_flag_uses_same_safe_error_mapping(tmp_path):
+    class FailedGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            return SimpleNamespace(
+                isError=True,
+                content=[SimpleNamespace(type="text", text="Too many requests: private details")],
+            )
+
+    with pytest.raises(GarminUnavailable, match="limitó las solicitudes") as error:
+        asyncio.run(FailedGateway(tmp_path).list_activities(0, 1))
+    assert "private details" not in str(error.value)
+
+
+def test_empty_page_text_must_match_requested_cursor(tmp_path):
+    class WrongPageGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            return SimpleNamespace(
+                isError=False,
+                content=[SimpleNamespace(type="text", text="No activities found at index 100")],
+            )
+
+    with pytest.raises(GarminUnavailable, match="no estructurada"):
+        asyncio.run(WrongPageGateway(tmp_path).list_activities(0, 1))
