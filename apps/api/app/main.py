@@ -180,7 +180,24 @@ def create_app(
         job_id = sync.create_or_resume()
         launch(job_id)
         today = datetime.now(sync.zone).date()
-        recovery_job_id = recovery_sync.create_or_resume(today - timedelta(days=6), today)
+        with sessions() as db:
+            unfinished = db.scalar(select(RecoverySyncJob).where(
+                RecoverySyncJob.account_id == account_id,
+                RecoverySyncJob.status.in_(("partial", "needs_auth")),
+            ).order_by(RecoverySyncJob.created_at.desc()))
+            last_recovery_end = db.scalar(select(RecoverySyncJob.end_date).where(
+                RecoverySyncJob.account_id == account_id,
+                RecoverySyncJob.status == "succeeded",
+            ).order_by(RecoverySyncJob.end_date.desc()).limit(1))
+        if unfinished is not None:
+            recovery_start, recovery_end = unfinished.start_date, unfinished.end_date
+        elif last_recovery_end is not None:
+            recovery_start = min(last_recovery_end - timedelta(days=6), today - timedelta(days=6))
+            recovery_end = min(today, recovery_start + timedelta(days=89))
+        else:
+            recovery_start = today - timedelta(days=89)
+            recovery_end = today
+        recovery_job_id = recovery_sync.create_or_resume(recovery_start, recovery_end)
         launch_recovery(recovery_job_id)
         with sessions() as db:
             return {**job_dict(db.get(SyncJob, job_id)), "recovery_job_id": recovery_job_id}

@@ -105,14 +105,14 @@ def test_cached_daily_recovery_preserves_missing_metrics(tmp_path):
     assert client.get("/api/recovery", params={"start_date": "2026-11-01", "end_date": "2026-12-02"}).status_code == 422
 
 
-def test_sync_starts_recent_recovery_job(tmp_path):
+def test_first_sync_starts_ninety_day_recovery_job(tmp_path):
     client, _ = demo_client(tmp_path)
     response = client.post("/api/sync")
     assert response.status_code == 202
     recovery_id = response.json()["recovery_job_id"]
     status = client.get(f"/api/recovery/sync/{recovery_id}")
     assert status.status_code == 200
-    assert (date.fromisoformat(status.json()["end_date"]) - date.fromisoformat(status.json()["start_date"])).days == 6
+    assert (date.fromisoformat(status.json()["end_date"]) - date.fromisoformat(status.json()["start_date"])).days == 89
 
 
 def test_demo_sync_finishes_both_read_jobs(tmp_path):
@@ -123,7 +123,7 @@ def test_demo_sync_finishes_both_read_jobs(tmp_path):
         assert response.status_code == 202
         activity_id = response.json()["id"]
         recovery_id = response.json()["recovery_job_id"]
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             activity = client.get(f"/api/sync/{activity_id}").json()
             recovery = client.get(f"/api/recovery/sync/{recovery_id}").json()
@@ -133,3 +133,6 @@ def test_demo_sync_finishes_both_read_jobs(tmp_path):
         assert activity["status"] == "succeeded"
         assert recovery["status"] == "succeeded"
         assert client.get("/api/activities").json()["total"] == 3
+        next_response = client.post("/api/sync")
+        next_recovery = client.get(f"/api/recovery/sync/{next_response.json()['recovery_job_id']}").json()
+        assert (date.fromisoformat(next_recovery["end_date"]) - date.fromisoformat(next_recovery["start_date"])).days == 6
