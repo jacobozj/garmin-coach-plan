@@ -6,7 +6,9 @@ from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
 from apps.api.app.persistence.models import Base
+from apps.api.app.persistence.models import SyncJob
 from apps.api.app.sync import SyncService
+from apps.api.app.sync import utc_now
 
 
 def demo_client(tmp_path):
@@ -61,3 +63,14 @@ def test_filters_and_cached_detail(tmp_path):
     assert detail.json()["activity"]["id"] == selected["id"]
     assert "metrics" in detail.json()["activity"]
     assert client.get("/api/activities/not-found").status_code == 404
+
+
+def test_sync_status_is_scoped_to_current_account(tmp_path):
+    client, sync = demo_client(tmp_path)
+    with sync.sessions.begin() as db:
+        db.add(SyncJob(
+            id="other-account-job", account_id="primary", status="succeeded",
+            next_start=0, page_count=0, processed_count=0, last_error=None,
+            created_at=utc_now(), updated_at=utc_now(),
+        ))
+    assert client.get("/api/sync/other-account-job").status_code == 404

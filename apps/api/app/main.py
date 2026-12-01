@@ -168,7 +168,7 @@ def create_app(
     def sync_status(job_id: str) -> dict:
         with sessions() as db:
             job = db.get(SyncJob, job_id)
-            if job is None:
+            if job is None or job.account_id != account_id:
                 raise HTTPException(status_code=404, detail="Sincronización no encontrada")
             return job_dict(job)
 
