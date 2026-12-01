@@ -54,6 +54,8 @@ Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y re
 
 El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden no aparecer en una sincronización incremental; todavía no hay un botón para forzar una nueva lectura histórica completa.
 
+Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica la migración `0003`, que añade a cada job la fecha más antigua alcanzada. Antes de actualizar una base con datos reales, detén la API y haz una copia privada de `data/garmin_real.db` fuera del repositorio. Si necesitas volver al esquema anterior, con la API detenida ejecuta `.\.venv\Scripts\python -m alembic downgrade 0002`; se pierde solo ese campo de progreso, no las actividades ni los checkpoints de paginación.
+
 ## Verificaciones
 
 ```powershell
