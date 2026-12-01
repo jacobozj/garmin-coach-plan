@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { apiFetch, type ActivityPage, type ConnectionStatus, type RecoveryJob, type SyncJob } from "./api";
-import { startHistorySync, startSync } from "./actions";
+import { startHistorySync, startOlderRecoverySync, startSync } from "./actions";
 import { Refresh } from "./refresh";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +21,7 @@ function distance(meters: number | null) {
   return meters == null ? "—" : `${(meters / 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 })} km`;
 }
 
-type SearchParams = { sync?: string; recovery?: string; error?: string; offset?: string; search?: string; sport?: string; from_date?: string; to_date?: string };
+type SearchParams = { sync?: string; recovery?: string; recovery_backfill?: string; error?: string; offset?: string; search?: string; sport?: string; from_date?: string; to_date?: string };
 
 export default async function Home({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -65,6 +65,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
           <div className="sync-actions">
             <form action={startSync}><button className="sync-button" type="submit">Sincronizar actividades <span aria-hidden="true">↗</span></button></form>
             <form action={startHistorySync}><button className="sync-button sync-button-secondary" type="submit">Revisar todo el historial de actividades</button></form>
+            <form action={startOlderRecoverySync}><button className="sync-button sync-button-secondary" type="submit">Ampliar historial de sueño</button></form>
           </div>
         </div>
         <div className="hero-summary" aria-label="Resumen del historial">
@@ -86,6 +87,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
 
       {params.error === "sync" ? <p className="notice error" role="alert">No se pudo iniciar la sincronización. Comprueba que la API esté disponible.</p> : null}
       {params.error === "history" ? <p className="notice error" role="alert">No se pudo iniciar la revisión histórica. Puede haber otra sincronización activa; comprueba el estado e inténtalo de nuevo.</p> : null}
+      {params.error === "recovery-backfill" ? <p className="notice error" role="alert">No se pudo ampliar el historial de sueño. Completa primero la sincronización inicial y comprueba que haya actividades con fecha.</p> : null}
+      {params.recovery_backfill === "complete" ? <p className="notice" role="status">La recuperación ya cubre hasta la fecha de la actividad más antigua guardada.</p> : null}
       {job ? <p className="notice" role="status">{job.full_history ? "Revisión histórica" : "Sincronización reciente"} de actividades: {job.status === "succeeded" ? "completada" : job.status === "needs_auth" ? "requiere conectar Garmin" : job.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {job.processed_count} actividades procesadas en {job.page_count} páginas. {job.oldest_date_reached ? `Fecha más antigua alcanzada: ${job.oldest_date_reached}.` : "Aún no hay una fecha de actividad disponible."}</p> : null}
       {job?.last_error ? <p className="notice error">{job.last_error}</p> : null}
       {recoveryJob ? <p className="notice" role="status">Recuperación diaria: {recoveryJob.status === "succeeded" ? "completada" : recoveryJob.status === "needs_auth" ? "requiere conectar Garmin" : recoveryJob.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {recoveryJob.processed_days} días revisados entre {recoveryJob.start_date} y {recoveryJob.end_date}.</p> : null}

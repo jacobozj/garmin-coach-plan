@@ -23,3 +23,13 @@ export async function startHistorySync() {
     redirect("/?error=history");
   }
 }
+
+export async function startOlderRecoverySync() {
+  try {
+    const result = await apiFetch<{ id: string | null; status: string }>("/api/recovery/sync/older", { method: "POST" });
+    redirect(result.id ? `/?recovery=${encodeURIComponent(result.id)}` : "/?recovery_backfill=complete");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect("/?error=recovery-backfill");
+  }
+}
