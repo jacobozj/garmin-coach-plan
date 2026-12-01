@@ -1,10 +1,12 @@
 """Durable, page-at-a-time activity sync for a single Garmin account."""
 
-from datetime import datetime, timezone
+import asyncio
+import random
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .garmin.gateway import GarminGateway, GarminUnavailable
@@ -12,6 +14,13 @@ from .persistence.models import Activity, SyncJob
 
 
 ACTIVE_STATES = ("queued", "running")
+MAX_READ_ATTEMPTS = 3
+RECENT_OVERLAP_DAYS = 30
+
+
+def needs_auth(error: GarminUnavailable) -> bool:
+    message = str(error).lower()
+    return "autenticación" in message or "autenticado" in message
 
 
 def utc_now() -> datetime:
@@ -71,7 +80,7 @@ class SyncService:
                 return partial.id
             job = SyncJob(
                 id=str(uuid4()), account_id=self.account_id, status="queued", next_start=0,
-                page_count=0, processed_count=0, last_error=None,
+                page_count=0, processed_count=0, oldest_date_reached=None, last_error=None,
                 created_at=utc_now(), updated_at=utc_now(),
             )
             db.add(job)
@@ -96,6 +105,11 @@ class SyncService:
                     SyncJob.id != job_id,
                 ).limit(1))
             )
+            latest_date = db.scalar(select(func.max(Activity.local_date)).where(
+                Activity.account_id == self.account_id,
+            )) if incremental else None
+            overlap_start = latest_date - timedelta(days=RECENT_OVERLAP_DAYS) if latest_date else None
+        all_pages_dated = True
         while True:
             with self.sessions.begin() as db:
                 job = db.get(SyncJob, job_id)
@@ -105,31 +119,48 @@ class SyncService:
                 job.updated_at = utc_now()
                 cursor = job.next_start
             try:
-                page = await self.gateway.list_activities(cursor, page_size)
+                for attempt in range(MAX_READ_ATTEMPTS):
+                    try:
+                        page = await self.gateway.list_activities(cursor, page_size)
+                        break
+                    except GarminUnavailable as exc:
+                        if needs_auth(exc) or attempt == MAX_READ_ATTEMPTS - 1:
+                            raise
+                        await asyncio.sleep(0.1 * (2 ** attempt) + random.uniform(0, 0.05))
+                if not isinstance(page, dict):
+                    raise GarminUnavailable("Página de actividades inválida")
                 items = page.get("activities")
                 if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                     raise GarminUnavailable("Página de actividades inválida")
+                if any(item.get("id") is None for item in items):
+                    raise GarminUnavailable("Actividad de Garmin sin identificador")
                 has_more = page.get("has_more")
                 next_start = page.get("next_start")
                 if not isinstance(has_more, bool):
                     raise GarminUnavailable("Paginación de Garmin inválida")
-                if has_more and (not isinstance(next_start, int) or next_start <= cursor):
+                if has_more and (not items or type(next_start) is not int or next_start <= cursor):
                     raise GarminUnavailable("Cursor de Garmin no avanza")
+                if "start" in page and (type(page["start"]) is not int or page["start"] != cursor):
+                    raise GarminUnavailable("Página de Garmin fuera de secuencia")
+                if "count" in page and (type(page["count"]) is not int or page["count"] != len(items)):
+                    raise GarminUnavailable("Conteo de actividades inconsistente")
             except GarminUnavailable as exc:
                 with self.sessions.begin() as db:
                     job = db.get(SyncJob, job_id)
-                    job.status = "needs_auth" if "autenticación" in str(exc).lower() else "partial"
+                    job.status = "needs_auth" if needs_auth(exc) else "partial"
                     job.last_error = str(exc)[:255]
                     job.updated_at = utc_now()
                 return
             with self.sessions.begin() as db:
                 job = db.get(SyncJob, job_id)
+                normalized_items = [normalize_activity(item, self.zone) for item in items]
+                page_dates = [item["local_date"] for item in normalized_items]
+                all_pages_dated = all_pages_dated and all(day is not None for day in page_dates)
                 known_ids = set(db.scalars(select(Activity.external_id).where(
                     Activity.account_id == self.account_id,
                     Activity.external_id.in_(str(item["id"]) for item in items if item.get("id") is not None),
                 )).all())
-                for item in items:
-                    normalized = normalize_activity(item, self.zone)
+                for normalized in normalized_items:
                     if normalized is None:
                         continue
                     existing = db.scalar(select(Activity).where(
@@ -141,14 +172,20 @@ class SyncService:
                     else:
                         for key, value in normalized.items():
                             setattr(existing, key, value)
+                dated = [day for day in page_dates if day is not None]
+                if dated:
+                    page_oldest = min(dated)
+                    if job.oldest_date_reached is None or page_oldest < job.oldest_date_reached:
+                        job.oldest_date_reached = page_oldest
                 job.page_count += 1
                 job.processed_count += len(items)
                 job.next_start = next_start if next_start is not None else cursor + len(items)
-                # Refresh one fully known page, then stop. New activities on the
-                # first page still allow the next page to be checked for overlap.
-                reached_known_page = incremental and bool(items) and all(
+                # Garmin lists newest first. Scan through the recent date window
+                # and one entirely older, known page before stopping early.
+                # Missing dates disable the shortcut, so no unknown pages are skipped.
+                reached_known_page = overlap_start is not None and all_pages_dated and bool(items) and all(
                     str(item.get("id")) in known_ids for item in items
-                )
+                ) and all(day < overlap_start for day in page_dates)
                 job.status = "running" if has_more and not reached_known_page else "succeeded"
                 job.last_error = None
                 job.updated_at = utc_now()
@@ -161,5 +198,6 @@ def job_dict(job: SyncJob) -> dict:
     return {
         "id": job.id, "status": job.status, "next_start": job.next_start,
         "page_count": job.page_count, "processed_count": job.processed_count,
+        "oldest_date_reached": job.oldest_date_reached.isoformat() if job.oldest_date_reached else None,
         "last_error": job.last_error, "updated_at": job.updated_at.isoformat(),
     }

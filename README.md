@@ -48,9 +48,13 @@ Abrir **http://localhost:3000** y pulsar «Sincronizar actividades». Aparecerá
    .\.venv\Scripts\python -m apps.api.app.serve
    ```
 
-4. Dejar `npm run dev` activo en la segunda terminal y abrir **http://localhost:3000**. La pantalla mostrará si detecta tokens y si el subproceso MCP inició. Pulsar «Sincronizar actividades» y consultar el estado; los datos reales se guardan en `data/garmin_real.db`, separados de la demo. La lista admite búsqueda por nombre, deporte, fechas y páginas; cada actividad abre un detalle con las métricas disponibles en la última sincronización. Una sincronización posterior revisa las páginas recientes y se detiene al encontrar una página completamente conocida.
+4. Dejar `npm run dev` activo en la segunda terminal y abrir **http://localhost:3000**. La pantalla mostrará si detecta tokens y si el subproceso MCP inició. Pulsar «Sincronizar actividades» y consultar el estado; los datos reales se guardan en `data/garmin_real.db`, separados de la demo. La lista admite búsqueda por nombre, deporte, fechas y páginas; cada actividad abre un detalle con las métricas disponibles en la última sincronización. Una sincronización posterior revisa al menos los 30 días anteriores a la actividad más reciente en caché y se detiene al llegar a una página anterior y completamente conocida. Si faltan fechas, recorre todo el historial disponible.
 
 Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y reiniciar la API. El SDK solo registra herramientas de lectura en esta etapa. No se envían workouts ni se modifican datos de Garmin.
+
+El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden no aparecer en una sincronización incremental; todavía no hay un botón para forzar una nueva lectura histórica completa.
+
+Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica la migración `0003`, que añade a cada job la fecha más antigua alcanzada. Antes de actualizar una base con datos reales, detén la API y haz una copia privada de `data/garmin_real.db` fuera del repositorio. Si necesitas volver al esquema anterior, con la API detenida ejecuta `.\.venv\Scripts\python -m alembic downgrade 0002`; se pierde solo ese campo de progreso, no las actividades ni los checkpoints de paginación.
 
 ## Verificaciones
 

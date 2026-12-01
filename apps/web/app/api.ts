@@ -33,6 +33,7 @@ export type SyncJob = {
   status: string;
   page_count: number;
   processed_count: number;
+  oldest_date_reached: string | null;
   last_error: string | null;
 };
 

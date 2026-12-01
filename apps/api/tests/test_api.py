@@ -6,7 +6,9 @@ from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
 from apps.api.app.persistence.models import Base
+from apps.api.app.persistence.models import SyncJob
 from apps.api.app.sync import SyncService
+from apps.api.app.sync import utc_now
 
 
 def demo_client(tmp_path):
@@ -28,6 +30,7 @@ def test_demo_activities_are_cached_synthetic_and_paginated(tmp_path):
     assert body["total"] == 3
     assert len(body["activities"]) == 1
     assert body["activities"][0]["id"].startswith("demo-")
+    assert body["activities"][0]["start_utc"].endswith("+00:00")
 
 
 def test_demo_capabilities_do_not_claim_real_schemas(tmp_path):
@@ -61,3 +64,19 @@ def test_filters_and_cached_detail(tmp_path):
     assert detail.json()["activity"]["id"] == selected["id"]
     assert "metrics" in detail.json()["activity"]
     assert client.get("/api/activities/not-found").status_code == 404
+
+    strength = client.get("/api/activities/demo-103").json()["activity"]
+    assert strength["type"] == "strength_training"
+    assert strength["distance_meters"] is None
+    assert strength["metrics"]["avg_hr_bpm"] is None
+
+
+def test_sync_status_is_scoped_to_current_account(tmp_path):
+    client, sync = demo_client(tmp_path)
+    with sync.sessions.begin() as db:
+        db.add(SyncJob(
+            id="other-account-job", account_id="primary", status="succeeded",
+            next_start=0, page_count=0, processed_count=0, last_error=None,
+            created_at=utc_now(), updated_at=utc_now(),
+        ))
+    assert client.get("/api/sync/other-account-job").status_code == 404

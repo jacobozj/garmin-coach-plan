@@ -26,6 +26,8 @@ Esta matriz procede del código del SHA fijado (`activity_management.py`, `worko
 
 El gateway local se probó por `stdio`: `initialize` y `tools/list` devolvieron seis herramientas sin tokens Garmin. También se verificó una sincronización real exitosa. No se ejecutaron escrituras.
 
+`get_activities` en este SHA devuelve algunos fallos como texto (`Error retrieving activities: ...`) aunque MCP marque `isError=false`. El adaptador clasifica mensajes de autenticación, límite de solicitudes y fallos transitorios sin devolver el texto original a la API. Este contrato no incluye `Retry-After` estructurado; la sincronización usa esperas locales para reintentar y conserva el checkpoint si los intentos se agotan.
+
 ## Actualización
 
 En una rama propia, cambiar el SHA del extra `[garmin]`, registrar SHA antiguo/nuevo, ejecutar `tools/list`, comparar nombres y esquemas con el snapshot, probar la lectura en demo y con una cuenta autorizada, y verificar rollback. Nunca ejecutar escrituras reales durante esta comprobación. Volver al SHA anterior si cambian contratos o falla la integración.
