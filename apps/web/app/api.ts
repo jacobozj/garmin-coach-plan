@@ -68,6 +68,13 @@ export type ConnectionStatus = {
   garmin_tokens_present: boolean;
 };
 
+export type CacheStatus = {
+  mode: "demo" | "real";
+  timezone: string;
+  activities_last_success: string | null;
+  recovery_last_success: string | null;
+};
+
 const base = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {

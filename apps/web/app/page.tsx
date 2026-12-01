@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiFetch, type ActivityPage, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
+import { apiFetch, type ActivityPage, type CacheStatus, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
 import { startHistorySync, startOlderRecoverySync, startSync } from "./actions";
 import { RecoveryPanel } from "./recovery-panel";
 import { Refresh } from "./refresh";
@@ -22,6 +22,11 @@ function distance(meters: number | null) {
   return meters == null ? "—" : `${(meters / 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 })} km`;
 }
 
+function lastUpdated(instant: string | null, zone: string) {
+  if (!instant) return "sin sincronización completada";
+  return new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(new Date(instant));
+}
+
 type SearchParams = { sync?: string; recovery?: string; recovery_backfill?: string; error?: string; offset?: string; search?: string; sport?: string; from_date?: string; to_date?: string };
 
 export default async function Home({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -38,18 +43,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     query.set("offset", String(newOffset));
     return `/?${query.toString()}#history-title`;
   };
-  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, connectionResult] = await Promise.allSettled([
+  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, connectionResult, cacheStatusResult] = await Promise.allSettled([
     invalidRange ? Promise.resolve(null) : apiFetch<ActivityPage>(`/api/activities?${filters.toString()}`),
     params.sync ? apiFetch<SyncJob>(`/api/sync/${encodeURIComponent(params.sync)}`) : Promise.resolve(null),
     params.recovery ? apiFetch<RecoveryJob>(`/api/recovery/sync/${encodeURIComponent(params.recovery)}`) : Promise.resolve(null),
     apiFetch<RecoveryPage>("/api/recovery/recent?days=7"),
     apiFetch<ConnectionStatus>("/api/connection"),
+    apiFetch<CacheStatus>("/api/cache-status"),
   ]);
   const page = pageResult.status === "fulfilled" ? pageResult.value : null;
   const job = jobResult.status === "fulfilled" ? jobResult.value : null;
   const recoveryJob = recoveryResult.status === "fulfilled" ? recoveryResult.value : null;
   const recentRecovery = recentRecoveryResult.status === "fulfilled" ? recentRecoveryResult.value : null;
   const connection = connectionResult.status === "fulfilled" ? connectionResult.value : null;
+  const cacheStatus = cacheStatusResult.status === "fulfilled" ? cacheStatusResult.value : null;
   const active = job?.status === "queued" || job?.status === "running" || recoveryJob?.status === "queued" || recoveryJob?.status === "running";
 
   return (
@@ -85,6 +92,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
           <h2>{connection?.mode === "demo" ? "Modo de demostración" : connection?.garmin_tokens_present ? "Cuenta Garmin preparada" : "Conecta tu cuenta Garmin"}</h2>
           <p>{connection?.mode === "demo" ? "Las sesiones que ves son sintéticas. Puedes probar la interfaz sin usar tu cuenta." : connection?.garmin_tokens_present ? "Hay tokens locales. Sincroniza para comprobar la lectura; si caducaron, vuelve a autenticarte." : "En la terminal del proyecto ejecuta .\\scripts\\connect-garmin.ps1 y reinicia la API. Tus credenciales no se guardan en esta web."}</p>
           {connection?.mode === "real" ? <small>MCP local: {connection.mcp_connecting ? "conectando" : connection.mcp_ready ? "iniciado" : "no disponible"}</small> : null}
+          {cacheStatus ? <small>Última actualización: actividades {lastUpdated(cacheStatus.activities_last_success, cacheStatus.timezone)}; sueño {lastUpdated(cacheStatus.recovery_last_success, cacheStatus.timezone)}.</small> : null}
         </div>
       </section>
 
