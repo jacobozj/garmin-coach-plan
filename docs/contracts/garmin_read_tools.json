@@ -74,6 +74,22 @@
       }
     },
     {
+      "name": "get_sleep_summary",
+      "input_schema": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "get_sleep_summaryArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "get_unit_system",
       "input_schema": {
         "properties": {},
