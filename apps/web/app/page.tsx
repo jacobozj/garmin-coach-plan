@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiFetch, type ActivityPage, type ConnectionStatus, type SyncJob } from "./api";
+import { apiFetch, type ActivityPage, type ConnectionStatus, type RecoveryJob, type SyncJob } from "./api";
 import { startSync } from "./actions";
 import { Refresh } from "./refresh";
 
@@ -21,7 +21,7 @@ function distance(meters: number | null) {
   return meters == null ? "—" : `${(meters / 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 })} km`;
 }
 
-type SearchParams = { sync?: string; error?: string; offset?: string; search?: string; sport?: string; from_date?: string; to_date?: string };
+type SearchParams = { sync?: string; recovery?: string; error?: string; offset?: string; search?: string; sport?: string; from_date?: string; to_date?: string };
 
 export default async function Home({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -37,15 +37,17 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     query.set("offset", String(newOffset));
     return `/?${query.toString()}#history-title`;
   };
-  const [pageResult, jobResult, connectionResult] = await Promise.allSettled([
+  const [pageResult, jobResult, recoveryResult, connectionResult] = await Promise.allSettled([
     invalidRange ? Promise.resolve(null) : apiFetch<ActivityPage>(`/api/activities?${filters.toString()}`),
     params.sync ? apiFetch<SyncJob>(`/api/sync/${encodeURIComponent(params.sync)}`) : Promise.resolve(null),
+    params.recovery ? apiFetch<RecoveryJob>(`/api/recovery/sync/${encodeURIComponent(params.recovery)}`) : Promise.resolve(null),
     apiFetch<ConnectionStatus>("/api/connection"),
   ]);
   const page = pageResult.status === "fulfilled" ? pageResult.value : null;
   const job = jobResult.status === "fulfilled" ? jobResult.value : null;
+  const recoveryJob = recoveryResult.status === "fulfilled" ? recoveryResult.value : null;
   const connection = connectionResult.status === "fulfilled" ? connectionResult.value : null;
-  const active = job?.status === "queued" || job?.status === "running";
+  const active = job?.status === "queued" || job?.status === "running" || recoveryJob?.status === "queued" || recoveryJob?.status === "running";
 
   return (
     <main className="shell">
@@ -82,6 +84,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       {params.error === "sync" ? <p className="notice error" role="alert">No se pudo iniciar la sincronización. Comprueba que la API esté disponible.</p> : null}
       {job ? <p className="notice" role="status">Sincronización de actividades: {job.status === "succeeded" ? "completada" : job.status === "needs_auth" ? "requiere conectar Garmin" : job.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {job.processed_count} actividades procesadas en {job.page_count} páginas. {job.oldest_date_reached ? `Fecha más antigua alcanzada: ${job.oldest_date_reached}.` : "Aún no hay una fecha de actividad disponible."}</p> : null}
       {job?.last_error ? <p className="notice error">{job.last_error}</p> : null}
+      {recoveryJob ? <p className="notice" role="status">Recuperación diaria: {recoveryJob.status === "succeeded" ? "completada" : recoveryJob.status === "needs_auth" ? "requiere conectar Garmin" : recoveryJob.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {recoveryJob.processed_days} días revisados entre {recoveryJob.start_date} y {recoveryJob.end_date}.</p> : null}
+      {recoveryJob?.last_error ? <p className="notice error">{recoveryJob.last_error}</p> : null}
       <Refresh active={active} />
 
       <section className="history" aria-labelledby="history-title">

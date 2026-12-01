@@ -30,10 +30,20 @@ export type ActivityDetail = {
 
 export type SyncJob = {
   id: string;
+  recovery_job_id?: string;
   status: string;
   page_count: number;
   processed_count: number;
   oldest_date_reached: string | null;
+  last_error: string | null;
+};
+
+export type RecoveryJob = {
+  id: string;
+  status: string;
+  processed_days: number;
+  start_date: string;
+  end_date: string;
   last_error: string | null;
 };
 

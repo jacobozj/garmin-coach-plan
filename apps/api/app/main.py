@@ -179,8 +179,11 @@ def create_app(
     async def start_sync() -> dict:
         job_id = sync.create_or_resume()
         launch(job_id)
+        today = datetime.now(sync.zone).date()
+        recovery_job_id = recovery_sync.create_or_resume(today - timedelta(days=6), today)
+        launch_recovery(recovery_job_id)
         with sessions() as db:
-            return job_dict(db.get(SyncJob, job_id))
+            return {**job_dict(db.get(SyncJob, job_id)), "recovery_job_id": recovery_job_id}
 
     @app.get("/api/sync/{job_id}")
     def sync_status(job_id: str) -> dict:

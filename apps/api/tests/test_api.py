@@ -102,3 +102,13 @@ def test_cached_daily_recovery_preserves_missing_metrics(tmp_path):
     assert body["days"][3]["metrics"] == {}
     assert client.get(f"/api/recovery/sync/{job_id}").json()["status"] == "succeeded"
     assert client.get("/api/recovery", params={"start_date": "2026-11-01", "end_date": "2026-12-02"}).status_code == 422
+
+
+def test_sync_starts_recent_recovery_job(tmp_path):
+    client, _ = demo_client(tmp_path)
+    response = client.post("/api/sync")
+    assert response.status_code == 202
+    recovery_id = response.json()["recovery_job_id"]
+    status = client.get(f"/api/recovery/sync/{recovery_id}")
+    assert status.status_code == 200
+    assert (date.fromisoformat(status.json()["end_date"]) - date.fromisoformat(status.json()["start_date"])).days == 6
