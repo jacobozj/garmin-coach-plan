@@ -48,6 +48,19 @@ export type RecoveryJob = {
   last_error: string | null;
 };
 
+export type RecoveryDay = {
+  date: string;
+  metrics: Record<string, { value: number; unit: string; source: "synthetic" | "garmin" }>;
+};
+
+export type RecoveryPage = {
+  mode: "demo" | "real";
+  start_date: string;
+  end_date: string;
+  days_with_data: number;
+  days: RecoveryDay[];
+};
+
 export type ConnectionStatus = {
   mode: "demo" | "real";
   mcp_ready: boolean;

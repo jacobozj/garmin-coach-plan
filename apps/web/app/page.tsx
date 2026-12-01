@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { apiFetch, type ActivityPage, type ConnectionStatus, type RecoveryJob, type SyncJob } from "./api";
+import { apiFetch, type ActivityPage, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
 import { startHistorySync, startOlderRecoverySync, startSync } from "./actions";
+import { RecoveryPanel } from "./recovery-panel";
 import { Refresh } from "./refresh";
 
 export const dynamic = "force-dynamic";
@@ -37,15 +38,17 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     query.set("offset", String(newOffset));
     return `/?${query.toString()}#history-title`;
   };
-  const [pageResult, jobResult, recoveryResult, connectionResult] = await Promise.allSettled([
+  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, connectionResult] = await Promise.allSettled([
     invalidRange ? Promise.resolve(null) : apiFetch<ActivityPage>(`/api/activities?${filters.toString()}`),
     params.sync ? apiFetch<SyncJob>(`/api/sync/${encodeURIComponent(params.sync)}`) : Promise.resolve(null),
     params.recovery ? apiFetch<RecoveryJob>(`/api/recovery/sync/${encodeURIComponent(params.recovery)}`) : Promise.resolve(null),
+    apiFetch<RecoveryPage>("/api/recovery/recent?days=7"),
     apiFetch<ConnectionStatus>("/api/connection"),
   ]);
   const page = pageResult.status === "fulfilled" ? pageResult.value : null;
   const job = jobResult.status === "fulfilled" ? jobResult.value : null;
   const recoveryJob = recoveryResult.status === "fulfilled" ? recoveryResult.value : null;
+  const recentRecovery = recentRecoveryResult.status === "fulfilled" ? recentRecoveryResult.value : null;
   const connection = connectionResult.status === "fulfilled" ? connectionResult.value : null;
   const active = job?.status === "queued" || job?.status === "running" || recoveryJob?.status === "queued" || recoveryJob?.status === "running";
 
@@ -94,6 +97,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       {recoveryJob ? <p className="notice" role="status">Recuperación diaria: {recoveryJob.status === "succeeded" ? "completada" : recoveryJob.status === "needs_auth" ? "requiere conectar Garmin" : recoveryJob.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {recoveryJob.processed_days} días revisados entre {recoveryJob.start_date} y {recoveryJob.end_date}.</p> : null}
       {recoveryJob?.last_error ? <p className="notice error">{recoveryJob.last_error}</p> : null}
       <Refresh active={active} />
+
+      <RecoveryPanel data={recentRecovery} />
 
       <section className="history" aria-labelledby="history-title">
         <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><span>{page?.total ?? 0} en el historial</span></div>
