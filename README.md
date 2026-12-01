@@ -65,7 +65,7 @@ Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/recovery/sync?start_da
 Invoke-RestMethod 'http://127.0.0.1:8000/api/recovery?start_date=2026-11-23&end_date=2026-11-25'
 ```
 
-Cada job de sincronización de recuperación admite hasta 90 días y conserva un checkpoint por fecha; la consulta `GET /api/recovery` admite hasta 31 días. Todavía no se ha hecho una lectura de sueño con la cuenta real. Tampoco se ha automatizado la exploración anterior a los primeros 90 días: se puede solicitar por tramos explícitos con `POST /api/recovery/sync`. La migración `0004` crea `daily_metrics` y `recovery_sync_jobs` al arrancar la API; revertirla con `python -m alembic downgrade 0003` elimina ambas tablas y sus datos, así que conserva una copia privada de la base antes de actualizar o revertir.
+Cada job de sincronización de recuperación admite hasta 90 días y conserva un checkpoint por fecha; la consulta `GET /api/recovery` admite hasta 31 días. Se comprobó una lectura real de una noche sin registrar sus valores. No se ha verificado la cobertura histórica de sueño ni automatizado la exploración anterior a los primeros 90 días: se puede solicitar por tramos explícitos con `POST /api/recovery/sync`. La migración `0004` crea `daily_metrics` y `recovery_sync_jobs` al arrancar la API; revertirla con `python -m alembic downgrade 0003` elimina ambas tablas y sus datos, así que conserva una copia privada de la base antes de actualizar o revertir.
 
 ## Verificaciones
 

@@ -15,7 +15,7 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 | Listar actividades paginadas | `get_activities(start, limit)`; límite upstream 100 | Integrada y comprobada con cuenta autorizada. |
 | Detalle de actividad | `get_activity` | Disponible upstream; aún no integrada. |
 | Perfil y unidades | `get_user_profile`, `get_unit_system`, otras | Disponible upstream; aún no integrada. |
-| Resumen de sueño diario | `get_sleep_summary(date)` | Integrado en modo demo y gateway de solo lectura; aún sin lectura real de cuenta. |
+| Resumen de sueño diario | `get_sleep_summary(date)` | Integrado y comprobado con una lectura autorizada de una noche reciente; sin publicar valores personales. |
 | Métricas de salud y entrenamiento | Herramientas `get_*` por dominio | Disponibles según datos de Garmin; aún no integradas ni verificadas con cuenta. |
 | Descargar FIT/GPX/TCX | `download_activity_file` | Disponible upstream; no habilitada. Escribe archivo local. |
 | Crear workout | `upload_workout` | Disponible upstream; escritura deshabilitada en esta fase. |
@@ -29,7 +29,9 @@ El gateway local de actividades se probó por `stdio`: `initialize` y `tools/lis
 
 ### Contrato de `get_sleep_summary`
 
-En el SHA fijado, `tools/list` exige un argumento `date` de tipo string. La descripción upstream indica formato `YYYY-MM-DD`, pero el esquema no lo valida; la aplicación debe validar esa fecha antes de llamar. La herramienta consulta una sola noche y devuelve un bloque de texto JSON con claves **opcionales** como `sleep_seconds` (segundos), `sleep_score`, `deep_sleep_seconds`, `rem_sleep_seconds` y `resting_heart_rate_bpm`. No incluye la fecha solicitada en el JSON; el adaptador debe conservarla. Si no hay sueño devuelve texto `No sleep summary found for YYYY-MM-DD`; los fallos pueden llegar como texto `Error retrieving sleep summary: ...` incluso sin `isError=true`. Un JSON `{}` tampoco prueba que haya sueño medido. El código upstream omite campos `None`; no se deben rellenar con cero. No se ha probado una lectura de sueño en la cuenta real.
+En el SHA fijado, `tools/list` exige un argumento `date` de tipo string. La descripción upstream indica formato `YYYY-MM-DD`, pero el esquema no lo valida; la aplicación debe validar esa fecha antes de llamar. La herramienta consulta una sola noche y devuelve un bloque de texto JSON con claves **opcionales** como `sleep_seconds` (segundos), `sleep_score`, `deep_sleep_seconds`, `rem_sleep_seconds` y `resting_heart_rate_bpm`. No incluye la fecha solicitada en el JSON; el adaptador debe conservarla. Si no hay sueño devuelve texto `No sleep summary found for YYYY-MM-DD`; los fallos pueden llegar como texto `Error retrieving sleep summary: ...` incluso sin `isError=true`. Un JSON `{}` tampoco prueba que haya sueño medido. El código upstream omite campos `None`; no se deben rellenar con cero.
+
+Una lectura real de `get_sleep_summary` por `stdio` en el SHA fijado devolvió un objeto JSON con campos opcionales; se verificaron solo los nombres de campos, sin guardar ni imprimir sus valores. Esto confirma el transporte y el formato de una noche, no la cobertura histórica ni la disponibilidad de sensores en otras fechas.
 
 `get_activities` en este SHA devuelve algunos fallos como texto (`Error retrieving activities: ...`) aunque MCP marque `isError=false`. El adaptador clasifica mensajes de autenticación, límite de solicitudes y fallos transitorios sin devolver el texto original a la API. Este contrato no incluye `Retry-After` estructurado; la sincronización usa esperas locales para reintentar y conserva el checkpoint si los intentos se agotan.
 
