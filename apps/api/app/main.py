@@ -60,28 +60,43 @@ def create_app(
     sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
     recovery_sync = RecoverySyncService(sessions, gateway, account_id)
     tasks: set[asyncio.Task] = set()
+    mcp_start_task: asyncio.Task | None = None
+
+    async def run_activity_job(job_id: str) -> None:
+        if mcp_start_task is not None:
+            await mcp_start_task
+        await sync.run_job(job_id)
+
+    async def run_recovery_job(job_id: str) -> None:
+        if mcp_start_task is not None:
+            await mcp_start_task
+        await recovery_sync.run_job(job_id)
 
     def launch(job_id: str) -> None:
         if any(not task.done() and task.get_name() == job_id for task in tasks):
             return
-        task = asyncio.create_task(sync.run_job(job_id), name=job_id)
+        task = asyncio.create_task(run_activity_job(job_id), name=job_id)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
     def launch_recovery(job_id: str) -> None:
         if any(not task.done() and task.get_name() == job_id for task in tasks):
             return
-        task = asyncio.create_task(recovery_sync.run_job(job_id), name=job_id)
+        task = asyncio.create_task(run_recovery_job(job_id), name=job_id)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        nonlocal mcp_start_task
         if isinstance(gateway, LocalMcpGarminGateway):
-            try:
-                await gateway.start()
-            except GarminUnavailable:
-                pass  # Cached activities remain readable; /api/connection explains the state.
+            async def connect_garmin() -> None:
+                try:
+                    await gateway.start()
+                except GarminUnavailable:
+                    pass  # Cached data remains readable; /api/connection explains the state.
+
+            mcp_start_task = asyncio.create_task(connect_garmin(), name="garmin-mcp-startup")
         for job_id in sync.recover_interrupted():
             launch(job_id)
         for job_id in recovery_sync.recover_interrupted():
@@ -89,8 +104,10 @@ def create_app(
         yield
         for task in tasks:
             task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        if mcp_start_task is not None:
+            mcp_start_task.cancel()
+        if tasks or mcp_start_task is not None:
+            await asyncio.gather(*tasks, *([mcp_start_task] if mcp_start_task else []), return_exceptions=True)
         if isinstance(gateway, LocalMcpGarminGateway):
             await gateway.close()
 
