@@ -9,6 +9,7 @@ from .gateway import Capability
 
 _FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "demo_activities.json"
 _SLEEP_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "demo_sleep.json"
+_SPLITS_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "activity_splits_examples.json"
 
 
 class DemoGarminGateway:
@@ -24,6 +25,14 @@ class DemoGarminGateway:
             ),
             Capability(
                 name="get_activity",
+                effect="read",
+                input_schema={
+                    "type": "object", "properties": {"activity_id": {"type": "string"}},
+                    "required": ["activity_id"],
+                },
+            ),
+            Capability(
+                name="get_activity_splits",
                 effect="read",
                 input_schema={
                     "type": "object", "properties": {"activity_id": {"type": "string"}},
@@ -67,3 +76,7 @@ class DemoGarminGateway:
                     "avg_hr_bpm": activity.get("avg_hr_bpm"),
                 }
         return None
+
+    async def get_activity_splits(self, activity_id: str) -> dict | None:
+        cases = json.loads(_SPLITS_FIXTURE.read_text(encoding="utf-8"))["cases"]
+        return cases.get(activity_id)

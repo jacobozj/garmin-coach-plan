@@ -19,6 +19,7 @@ def test_pinned_upstream_read_schema():
     assert schemas["get_activities"]["properties"]["start"]["type"] == "integer"
     assert schemas["get_activities"]["properties"]["limit"]["type"] == "integer"
     assert schemas["get_activity"]["required"] == ["activity_id"]
+    assert schemas["get_activity_splits"]["required"] == ["activity_id"]
     assert "upload_workout" not in schemas
 
 
@@ -136,4 +137,38 @@ def test_get_activity_rejects_errors_and_wrong_payloads(tmp_path, text):
 
     with pytest.raises(GarminUnavailable) as error:
         asyncio.run(FakeGateway(tmp_path).get_activity("123"))
+    assert "private account" not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('{"activity_id": 123, "lap_count": 1, "laps": [{"lap_number": 1}]}',
+         {"activity_id": 123, "lap_count": 1, "laps": [{"lap_number": 1}]}),
+        ("No splits found for activity with ID 123", None),
+    ],
+)
+def test_get_activity_splits_parses_pinned_text_contract(tmp_path, text, expected):
+    class FakeGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            assert (method, args) == ("call_tool", ("get_activity_splits", {"activity_id": "123"}))
+            return SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=text)])
+
+    assert asyncio.run(FakeGateway(tmp_path).get_activity_splits("123")) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "Error retrieving activity splits: login failed; private account",
+    "No splits found for activity with ID 999",
+    '{"activity_id": 999, "laps": []}',
+    '{"activity_id": 123}',
+    "not json",
+])
+def test_get_activity_splits_rejects_errors_and_wrong_payloads(tmp_path, text):
+    class FakeGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            return SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=text)])
+
+    with pytest.raises(GarminUnavailable) as error:
+        asyncio.run(FakeGateway(tmp_path).get_activity_splits("123"))
     assert "private account" not in str(error.value)
