@@ -27,7 +27,7 @@ def test_split_curator_keeps_only_typed_documented_fields():
     result = curate_activity_splits({
         "activity_id": "123", "lap_count": 99, "secret_route": [[1, 2]],
         "laps": [{
-            "lap_number": 1, "start_time_gmt": "2026-01-02T03:04:05Z",
+            "lap_number": 1, "start_time_gmt": "2026-01-02T03:04:05+00:00",
             "distance_meters": 1000.0, "avg_hr_bpm": True, "latitude": 4.5,
             "lengths": [{"length_number": 1, "distance_meters": 25.0, "longitude": -74.0}],
         }],

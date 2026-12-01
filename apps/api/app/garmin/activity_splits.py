@@ -1,6 +1,7 @@
 """Validate and bound the curated split response from the pinned Garmin MCP."""
 
 import math
+from datetime import datetime, timezone
 from typing import Any
 
 from .gateway import GarminUnavailable
@@ -34,7 +35,18 @@ def _finite_number(value: Any) -> bool:
 
 
 def _curate_object(payload: dict[str, Any], text_fields: frozenset[str], number_fields: frozenset[str]) -> dict[str, Any]:
-    result = {key: payload[key] for key in text_fields if isinstance(payload.get(key), str)}
+    result = {
+        key: payload[key] for key in text_fields
+        if key != "start_time_gmt" and isinstance(payload.get(key), str) and len(payload[key]) <= 100
+    }
+    timestamp = payload.get("start_time_gmt")
+    if isinstance(timestamp, str) and len(timestamp) <= 40:
+        try:
+            parsed = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+            parsed = parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+            result["start_time_gmt"] = parsed.isoformat()
+        except ValueError:
+            pass
     result.update({key: payload[key] for key in number_fields if _finite_number(payload.get(key))})
     return result
 
