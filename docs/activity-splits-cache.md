@@ -1,0 +1,7 @@
+# Caché de vueltas de actividad
+
+`POST /api/activities/{id}/splits-sync` solicita `get_activity_splits` solo si la actividad local todavía no tiene un resultado. `GET /api/activities/{id}` expone `splits_status` (`unloaded`, `loaded` o `empty`), `splits_loaded_at` UTC y `splits`. Los fallos devuelven HTTP 503 y conservan `unloaded`, de modo que se pueden reintentar. Una ausencia confirmada se guarda como `empty` y las siguientes visitas, incluso tras reiniciar la API, usan SQLite.
+
+La caché mantiene como máximo 1000 vueltas y 5000 largos. Solo admite los campos escalares curados por `get_activity_splits` en el SHA `a2ca5fcac34524b83814fe2fcf3d479f8a75983f`; descarta claves desconocidas, coordenadas, rutas y respuestas crudas. Las fechas `start_time_gmt` proceden del contrato upstream y representan UTC. Las unidades están indicadas por los nombres (`*_meters`, `*_seconds`, `*_mps`, `*_bpm`, `*_watts`); cadencia, SWOLF e índices se muestran sin inventar una unidad.
+
+La migración `0007` agrega `activities.splits_json` y `activities.splits_loaded_at`, ambos anulables. Las filas existentes empiezan en `unloaded`, y sincronizar de nuevo el resumen no borra la caché. Antes de actualizar una base real, respaldarla y detener la API; ejecutar `python -m alembic upgrade head`. Para volver a `0006`, ejecutar `python -m alembic downgrade 0006`; se eliminan las vueltas cacheadas, pero se conservan las actividades y sus detalles escalares.

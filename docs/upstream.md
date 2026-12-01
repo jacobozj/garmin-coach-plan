@@ -54,7 +54,7 @@ La herramienta construye un resumen a partir de `activityId`, `activityName`, `d
 
 Si Garmin no devuelve una actividad, upstream responde con texto `No activity found with ID {id}`. Cualquier excepción, incluso un ID inválido o un fallo de autenticación, se convierte en texto `Error retrieving activity: {detalle}`. Como en otras herramientas de este SHA, el adaptador debe reconocer estos textos aunque MCP indique `isError=false`, no exponer el detalle original y distinguirlos de un JSON correcto. Un objeto JSON vacío o sin `id` no garantiza identidad: validar el ID solicitado antes de guardarlo.
 
-El resultado curado no contiene ruta, coordenadas, vueltas ni series temporales. `has_splits` no equivale a recibir los splits. No se verificó todavía una lectura real de detalle con la cuenta; los campos y las unidades anteriores proceden del código fijado y pueden faltar según disciplina, dispositivo y sensores. Las [fixtures de detalle](../fixtures/activity_detail_examples.json) son sintéticas: un caso con sensores y otro de fuerza sin métricas inventadas.
+El resultado curado no contiene ruta, coordenadas, vueltas ni series temporales. `has_splits` no equivale a recibir los splits; la aplicación integra `get_activity_splits` como una lectura y caché separadas. No se verificó todavía una lectura real de detalle o vueltas con la cuenta; los campos y las unidades anteriores proceden del código fijado y pueden faltar según disciplina, dispositivo y sensores. Las fixtures de detalle y vueltas son sintéticas y no contienen ubicación.
 
 El código copia valores de Garmin sin conversión ni comprobación de escala. Los sufijos de unidad describen el contrato publicado por upstream, pero aún no validan cada valor frente a una actividad real.
 

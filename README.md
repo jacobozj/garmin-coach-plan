@@ -56,6 +56,8 @@ Al reiniciar la API, las actividades y métricas ya guardadas en SQLite quedan d
 La pantalla muestra la última sincronización completada de actividades y sueño en la zona horaria configurada. Si aún no terminó ninguna, lo indica sin inventar una fecha. `GET /api/cache-status` obtiene esas fechas desde SQLite y no consulta Garmin.
 El panel de recuperación incluye una tendencia de duración de 28 días. Los días sin duración quedan vacíos; la media usa solo las noches con duración registrada y muestra cuántas fueron.
 
+En el detalle de una actividad, las vueltas se consultan bajo demanda y se guardan separadas del resumen y del detalle escalar. La caché y sus límites están descritos en [docs/activity-splits-cache.md](docs/activity-splits-cache.md).
+
 El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden requerir una revisión histórica explícita.
 El botón «Revisar todo el historial de actividades» vuelve a recorrer todas las páginas disponibles desde el inicio, actualiza actividades existentes sin duplicarlas y reanuda desde el último checkpoint si la lectura se interrumpe. Si hay una sincronización pendiente de otro tipo, la API responde `409` hasta terminarla o reanudarla.
 

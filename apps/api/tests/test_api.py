@@ -42,7 +42,9 @@ def test_demo_capabilities_do_not_claim_real_schemas(tmp_path):
     response = client.get("/api/capabilities")
     assert response.status_code == 200
     assert response.json()["mode"] == "demo"
-    assert [tool["name"] for tool in response.json()["tools"]] == ["get_activities", "get_activity", "get_sleep_summary"]
+    assert [tool["name"] for tool in response.json()["tools"]] == [
+        "get_activities", "get_activity", "get_activity_splits", "get_sleep_summary",
+    ]
 
 
 def test_cache_status_shows_only_successful_current_account_jobs(tmp_path):
@@ -217,6 +219,79 @@ def test_activity_detail_rejects_unexpected_or_unidentified_payload(tmp_path):
     response = client.post("/api/activities/demo-101/detail-sync")
     assert response.status_code == 200
     assert response.json()["activity"]["detail"] == {"id": "demo-101", "avg_hr_bpm": 123}
+
+
+def test_activity_splits_sync_is_curated_cached_and_preserves_summary(tmp_path):
+    class CountingGateway(DemoGarminGateway):
+        calls = 0
+
+        async def get_activity_splits(self, activity_id):
+            self.calls += 1
+            payload = await super().get_activity_splits(activity_id)
+            if payload:
+                payload["private_route"] = [[1, 2]]
+                payload["laps"][0]["latitude"] = 4.5
+            return payload
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'splits.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = CountingGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota", "demo")
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    client = TestClient(create_app(gateway, sessions))
+    original = client.get("/api/activities/demo-101").json()["activity"]
+    assert original["splits_status"] == "unloaded"
+
+    first = client.post("/api/activities/demo-101/splits-sync")
+    assert first.status_code == 200
+    loaded = first.json()["activity"]
+    assert loaded["splits_status"] == "loaded"
+    assert loaded["splits_loaded_at"] is not None
+    assert loaded["splits"]["lap_count"] == 2
+    assert "private_route" not in loaded["splits"]
+    assert "latitude" not in loaded["splits"]["laps"][0]
+    assert loaded["duration_seconds"] == original["duration_seconds"]
+    assert client.post("/api/activities/demo-101/splits-sync").json()["activity"] == loaded
+    assert gateway.calls == 1
+
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    assert client.get("/api/activities/demo-101").json()["activity"]["splits"] == loaded["splits"]
+    assert client.post("/api/activities/unknown/splits-sync").status_code == 404
+
+
+def test_activity_splits_missing_failure_and_invalid_payload_are_distinct(tmp_path):
+    from apps.api.app.garmin.gateway import GarminUnavailable
+
+    class VariableGateway(DemoGarminGateway):
+        calls = 0
+        outcome = "fail"
+
+        async def get_activity_splits(self, activity_id):
+            self.calls += 1
+            if self.outcome == "fail":
+                raise GarminUnavailable("Lectura temporalmente no disponible")
+            if self.outcome == "invalid":
+                return {"activity_id": activity_id, "laps": "private raw value"}
+            return None
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'splits-missing.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = VariableGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota", "demo")
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    client = TestClient(create_app(gateway, sessions))
+
+    assert client.post("/api/activities/demo-101/splits-sync").status_code == 503
+    assert client.get("/api/activities/demo-101").json()["activity"]["splits_status"] == "unloaded"
+    gateway.outcome = "invalid"
+    assert client.post("/api/activities/demo-101/splits-sync").status_code == 503
+    assert client.get("/api/activities/demo-101").json()["activity"]["splits_status"] == "unloaded"
+    gateway.outcome = "empty"
+    empty = client.post("/api/activities/demo-101/splits-sync").json()["activity"]
+    assert empty["splits_status"] == "empty"
+    assert empty["splits"] is None
+    assert client.post("/api/activities/demo-101/splits-sync").json()["activity"] == empty
+    assert gateway.calls == 3
 
 
 def test_sync_status_is_scoped_to_current_account(tmp_path):
