@@ -6,7 +6,7 @@ import os
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -17,7 +17,8 @@ from .garmin.demo import DemoGarminGateway
 from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .persistence.database import make_session_factory
-from .persistence.models import Activity, SyncJob
+from .persistence.models import Activity, DailyMetric, RecoverySyncJob, SyncJob
+from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
 from .sync import SyncService, job_dict
 
 
@@ -57,12 +58,20 @@ def create_app(
     sessions = sessions or make_session_factory()
     account_id = "demo" if mode == "demo" else "primary"
     sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
+    recovery_sync = RecoverySyncService(sessions, gateway, account_id)
     tasks: set[asyncio.Task] = set()
 
     def launch(job_id: str) -> None:
         if any(not task.done() and task.get_name() == job_id for task in tasks):
             return
         task = asyncio.create_task(sync.run_job(job_id), name=job_id)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    def launch_recovery(job_id: str) -> None:
+        if any(not task.done() and task.get_name() == job_id for task in tasks):
+            return
+        task = asyncio.create_task(recovery_sync.run_job(job_id), name=job_id)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
@@ -75,6 +84,8 @@ def create_app(
                 pass  # Cached activities remain readable; /api/connection explains the state.
         for job_id in sync.recover_interrupted():
             launch(job_id)
+        for job_id in recovery_sync.recover_interrupted():
+            launch_recovery(job_id)
         yield
         for task in tasks:
             task.cancel()
@@ -178,6 +189,49 @@ def create_app(
             if job is None or job.account_id != account_id:
                 raise HTTPException(status_code=404, detail="Sincronización no encontrada")
             return job_dict(job)
+
+    @app.post("/api/recovery/sync", status_code=202)
+    async def start_recovery_sync(start_date: date, end_date: date) -> dict:
+        try:
+            job_id = recovery_sync.create_or_resume(start_date, end_date)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        launch_recovery(job_id)
+        with sessions() as db:
+            return recovery_job_dict(db.get(RecoverySyncJob, job_id))
+
+    @app.get("/api/recovery/sync/{job_id}")
+    def recovery_sync_status(job_id: str) -> dict:
+        with sessions() as db:
+            job = db.get(RecoverySyncJob, job_id)
+            if job is None or job.account_id != account_id:
+                raise HTTPException(status_code=404, detail="Sincronización no encontrada")
+            return recovery_job_dict(job)
+
+    @app.get("/api/recovery")
+    def recovery(start_date: date, end_date: date) -> dict:
+        if start_date > end_date or (end_date - start_date).days >= MAX_RANGE_DAYS:
+            raise HTTPException(status_code=422, detail="El rango de recuperación debe tener entre 1 y 31 días")
+        with sessions() as db:
+            rows = db.scalars(select(DailyMetric).where(
+                DailyMetric.account_id == account_id,
+                DailyMetric.local_date >= start_date,
+                DailyMetric.local_date <= end_date,
+            ).order_by(DailyMetric.local_date)).all()
+            by_date: dict[str, dict] = {}
+            for row in rows:
+                day = row.local_date.isoformat()
+                by_date.setdefault(day, {})[row.metric_type] = {
+                    "value": row.value, "unit": row.unit, "source": row.source,
+                }
+            days = []
+            for offset in range((end_date - start_date).days + 1):
+                day = (start_date + timedelta(days=offset)).isoformat()
+                days.append({"date": day, "metrics": by_date.get(day, {})})
+            return {
+                "mode": mode, "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+                "days_with_data": sum(bool(day["metrics"]) for day in days), "days": days,
+            }
 
     return app
 

@@ -1,4 +1,5 @@
 import asyncio
+from datetime import date
 
 from fastapi.testclient import TestClient
 
@@ -7,6 +8,7 @@ from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
 from apps.api.app.persistence.models import Base
 from apps.api.app.persistence.models import SyncJob
+from apps.api.app.recovery_sync import RecoverySyncService
 from apps.api.app.sync import SyncService
 from apps.api.app.sync import utc_now
 
@@ -80,3 +82,23 @@ def test_sync_status_is_scoped_to_current_account(tmp_path):
             created_at=utc_now(), updated_at=utc_now(),
         ))
     assert client.get("/api/sync/other-account-job").status_code == 404
+
+
+def test_cached_daily_recovery_preserves_missing_metrics(tmp_path):
+    client, sync = demo_client(tmp_path)
+    recovery = RecoverySyncService(sync.sessions, sync.gateway, "demo")
+    job_id = recovery.create_or_resume(date(2026, 11, 23), date(2026, 11, 25))
+    asyncio.run(recovery.run_job(job_id))
+
+    response = client.get("/api/recovery", params={"start_date": "2026-11-23", "end_date": "2026-11-26"})
+    assert response.status_code == 200
+    body = response.json()
+    assert body["mode"] == "demo"
+    assert body["days_with_data"] == 3
+    assert body["days"][0]["metrics"]["sleep_seconds"] == {
+        "value": 28800.0, "unit": "s", "source": "synthetic",
+    }
+    assert "sleep_score" not in body["days"][0]["metrics"]
+    assert body["days"][3]["metrics"] == {}
+    assert client.get(f"/api/recovery/sync/{job_id}").json()["status"] == "succeeded"
+    assert client.get("/api/recovery", params={"start_date": "2026-11-01", "end_date": "2026-12-02"}).status_code == 422
