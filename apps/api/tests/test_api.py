@@ -1,13 +1,14 @@
 import asyncio
+import importlib
 import time
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi.testclient import TestClient
 
 from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
-from apps.api.app.persistence.models import Base
+from apps.api.app.persistence.models import Base, DailyMetric
 from apps.api.app.persistence.models import SyncJob
 from apps.api.app.recovery_sync import RecoverySyncService
 from apps.api.app.sync import SyncService
@@ -163,3 +164,34 @@ def test_older_recovery_endpoint_uses_explicit_floor_and_reports_completion(tmp_
     assert older.status_code == 202
     assert older.json()["end_date"] == "2026-11-22"
     assert (date.fromisoformat(older.json()["end_date"]) - date.fromisoformat(older.json()["start_date"])).days == 89
+
+
+def test_recent_recovery_uses_configured_local_date_and_cached_coverage(tmp_path, monkeypatch):
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            instant = datetime(2026, 11, 30, 12, 30, tzinfo=timezone.utc)
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    monkeypatch.setattr(importlib.import_module("apps.api.app.main"), "datetime", FixedDateTime)
+    monkeypatch.setenv("APP_TIMEZONE", "Pacific/Kiritimati")
+    client, sync = demo_client(tmp_path)
+    with sync.sessions.begin() as db:
+        for day, value in ((date(2026, 11, 29), 72), (date(2026, 12, 1), 81)):
+            db.add(DailyMetric(
+                account_id="demo", local_date=day, metric_type="sleep_score", value=value,
+                unit="score", source="synthetic", updated_at=utc_now(),
+            ))
+    response = client.get("/api/recovery/recent", params={"days": 3})
+    assert response.status_code == 200
+    body = response.json()
+    assert (body["start_date"], body["end_date"], body["days_with_data"]) == ("2026-11-29", "2026-12-01", 2)
+    assert [day["date"] for day in body["days"]] == ["2026-11-29", "2026-11-30", "2026-12-01"]
+    assert body["days"][1]["metrics"] == {}
+    assert body["days"][2]["metrics"]["sleep_score"]["value"] == 81
+    assert client.get("/api/recovery/recent", params={"days": 0}).status_code == 422
+    assert client.get("/api/recovery/recent", params={"days": 32}).status_code == 422
+
+    monkeypatch.setenv("APP_TIMEZONE", "America/Bogota")
+    bogota_client, _ = demo_client(tmp_path / "bogota")
+    assert bogota_client.get("/api/recovery/recent", params={"days": 1}).json()["end_date"] == "2026-11-30"

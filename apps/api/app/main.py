@@ -286,6 +286,11 @@ def create_app(
                 "days_with_data": sum(bool(day["metrics"]) for day in days), "days": days,
             }
 
+    @app.get("/api/recovery/recent")
+    def recent_recovery(days: int = Query(default=7, ge=1, le=MAX_RANGE_DAYS)) -> dict:
+        today = datetime.now(sync.zone).date()
+        return recovery(today - timedelta(days=days - 1), today)
+
     return app
 
 
