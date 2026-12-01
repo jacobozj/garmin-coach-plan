@@ -80,7 +80,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       </section>
 
       {params.error === "sync" ? <p className="notice error" role="alert">No se pudo iniciar la sincronización. Comprueba que la API esté disponible.</p> : null}
-      {job ? <p className="notice" role="status">Sincronización: {job.status === "succeeded" ? "completada" : job.status === "needs_auth" ? "requiere conectar Garmin" : job.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {job.processed_count} actividades procesadas.</p> : null}
+      {job ? <p className="notice" role="status">Sincronización de actividades: {job.status === "succeeded" ? "completada" : job.status === "needs_auth" ? "requiere conectar Garmin" : job.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {job.processed_count} actividades procesadas en {job.page_count} páginas. {job.oldest_date_reached ? `Fecha más antigua alcanzada: ${job.oldest_date_reached}.` : "Aún no hay una fecha de actividad disponible."}</p> : null}
       {job?.last_error ? <p className="notice error">{job.last_error}</p> : null}
       <Refresh active={active} />
 
