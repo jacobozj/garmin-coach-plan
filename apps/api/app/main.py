@@ -177,7 +177,10 @@ def create_app(
 
     @app.post("/api/sync", status_code=202)
     async def start_sync() -> dict:
-        job_id = sync.create_or_resume()
+        try:
+            job_id = sync.create_or_resume()
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         launch(job_id)
         today = datetime.now(sync.zone).date()
         with sessions() as db:
@@ -201,6 +204,16 @@ def create_app(
         launch_recovery(recovery_job_id)
         with sessions() as db:
             return {**job_dict(db.get(SyncJob, job_id)), "recovery_job_id": recovery_job_id}
+
+    @app.post("/api/sync/history", status_code=202)
+    async def start_history_sync() -> dict:
+        try:
+            job_id = sync.create_or_resume(full_history=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        launch(job_id)
+        with sessions() as db:
+            return job_dict(db.get(SyncJob, job_id))
 
     @app.get("/api/sync/{job_id}")
     def sync_status(job_id: str) -> dict:

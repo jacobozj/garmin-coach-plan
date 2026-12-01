@@ -136,3 +136,15 @@ def test_demo_sync_finishes_both_read_jobs(tmp_path):
         next_response = client.post("/api/sync")
         next_recovery = client.get(f"/api/recovery/sync/{next_response.json()['recovery_job_id']}").json()
         assert (date.fromisoformat(next_recovery["end_date"]) - date.fromisoformat(next_recovery["start_date"])).days == 6
+
+
+def test_history_sync_endpoint_uses_full_scan_and_rejects_mode_conflict(tmp_path):
+    client, sync = demo_client(tmp_path)
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    response = client.post("/api/sync/history")
+    assert response.status_code == 202
+    assert response.json()["full_history"] is True
+    assert client.get(f"/api/sync/{response.json()['id']}").json()["full_history"] is True
+    conflict_client, conflict_sync = demo_client(tmp_path / "conflict")
+    conflict_sync.create_or_resume(full_history=True)
+    assert conflict_client.post("/api/sync").status_code == 409
