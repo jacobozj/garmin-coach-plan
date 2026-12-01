@@ -6,7 +6,7 @@
 **Runtime:** Python >=3.10; aplicación local con Python 3.12+.  
 **Dependencias principales declaradas en ese SHA:** `garminconnect==0.3.2`, `mcp>=1.28.1,<2`, `fitparse>=1.2.0`, `requests==2.33.0`, `python-dotenv==1.2.2`.
 
-El extra Python `[garmin]` instala ese commit directamente y el backend lo inicia como subproceso MCP por `stdio`. No se copia ni modifica el core. El servidor registra herramientas antes de que termine el login; `tools/list` puede funcionar sin sesión Garmin, pero una llamada real de lectura requiere autenticación. La allowlist de runtime contiene `get_activities`, `get_activity`, `get_full_name`, `get_user_profile`, `get_unit_system`, `get_heart_rate_zones` y `get_sleep_summary`.
+El extra Python `[garmin]` instala ese commit directamente y el backend lo inicia como subproceso MCP por `stdio`. No se copia ni modifica el core. El servidor registra herramientas antes de que termine el login; `tools/list` puede funcionar sin sesión Garmin, pero una llamada real de lectura requiere autenticación. La allowlist de runtime contiene `get_activities`, `get_activity`, `get_activity_splits`, `get_full_name`, `get_user_profile`, `get_unit_system`, `get_heart_rate_zones` y `get_sleep_summary`.
 
 ## Matriz de capacidades comprobadas en código upstream
 
@@ -14,6 +14,7 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 |---|---|---|
 | Listar actividades paginadas | `get_activities(start, limit)`; límite upstream 100 | Integrada y comprobada con cuenta autorizada. |
 | Detalle de actividad | `get_activity` | Integrado bajo demanda con caché local de campos escalares; contrato probado con fixtures sintéticas, sin lectura real de detalle todavía. |
+| Vueltas de actividad | `get_activity_splits` | Integrado bajo demanda con caché local acotada; contrato probado con fixtures sintéticas, sin lectura real de vueltas todavía. |
 | Perfil y unidades | `get_user_profile`, `get_unit_system`, otras | Disponible upstream; aún no integrada. |
 | Resumen de sueño diario | `get_sleep_summary(date)` | Integrado y comprobado con una lectura autorizada de una noche reciente; sin publicar valores personales. |
 | Métricas de salud y entrenamiento | Herramientas `get_*` por dominio | Disponibles según datos de Garmin; aún no integradas ni verificadas con cuenta. |
@@ -23,7 +24,7 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 | Enviar a dispositivo | `push_workout_to_device` | Disponible upstream; escritura deshabilitada en esta fase. |
 | Importar actividad completada | No se encontró `upload_activity` ni herramienta equivalente registrada | No soportada por esta integración; reevaluar antes de prometerla. |
 
-Esta matriz procede del código del SHA fijado (`activity_management.py`, `health_wellness.py`, `workouts.py`, `devices.py`, `tool_annotations.py` y `tool_profiles.py`). Se ejecutaron `initialize` y `tools/list` por stdio con una allowlist de siete lecturas y sin llamar a Garmin. Los esquemas reales están en [contracts/garmin_read_tools.json](contracts/garmin_read_tools.json); el comando reproducible es `python scripts/audit_upstream.py` en un entorno con ese SHA upstream instalado. La lectura real paginada de actividades se comprobó con una cuenta autorizada; no se registran datos personales de esa prueba en el repositorio.
+Esta matriz procede del código del SHA fijado (`activity_management.py`, `health_wellness.py`, `workouts.py`, `devices.py`, `tool_annotations.py` y `tool_profiles.py`). Se ejecutaron `initialize` y `tools/list` por stdio con una allowlist de ocho lecturas y sin llamar a Garmin. Los esquemas reales están en [contracts/garmin_read_tools.json](contracts/garmin_read_tools.json); el comando reproducible es `python scripts/audit_upstream.py` en un entorno con ese SHA upstream instalado. La lectura real paginada de actividades se comprobó con una cuenta autorizada; no se registran datos personales de esa prueba en el repositorio.
 
 El gateway local de actividades se probó por `stdio`: `initialize` y `tools/list` devolvieron seis herramientas sin tokens Garmin. También se verificó una sincronización real exitosa de actividades. La nueva auditoría de sueño devolvió siete esquemas con tokens aislados y sin llamar a Garmin. No se ejecutaron escrituras.
 
@@ -58,7 +59,7 @@ El resultado curado no contiene ruta, coordenadas, vueltas ni series temporales.
 
 El código copia valores de Garmin sin conversión ni comprobación de escala. Los sufijos de unidad describen el contrato publicado por upstream, pero aún no validan cada valor frente a una actividad real.
 
-Las herramientas adicionales para vueltas, series y recorrido, junto con sus límites de paginación y privacidad, están auditadas en [activity-series-contract.md](activity-series-contract.md). Aún no forman parte de la allowlist ni de la API de esta aplicación.
+Las herramientas adicionales para series y recorrido, junto con sus límites de paginación y privacidad, están auditadas en [activity-series-contract.md](activity-series-contract.md). Solo `get_activity_splits` se incorporó a la allowlist y la API; las herramientas FIT y de descarga siguen deshabilitadas.
 
 `get_activities` en este SHA devuelve algunos fallos como texto (`Error retrieving activities: ...`) aunque MCP marque `isError=false`. El adaptador clasifica mensajes de autenticación, límite de solicitudes y fallos transitorios sin devolver el texto original a la API. Este contrato no incluye `Retry-After` estructurado; la sincronización usa esperas locales para reintentar y conserva el checkpoint si los intentos se agotan.
 

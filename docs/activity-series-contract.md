@@ -1,6 +1,6 @@
 # Vueltas, series y recorrido en el SHA fijado
 
-Auditoría de código de `Taxuspt/garmin_mcp` en `a2ca5fcac34524b83814fe2fcf3d479f8a75983f`. El paquete instalado declara ese mismo SHA en `garmin_mcp-0.1.0.dist-info/direct_url.json`. Esta auditoría no llamó a Garmin ni descargó archivos reales. Las herramientas descritas aquí **no están habilitadas** en la allowlist de la aplicación; el detalle actual solo usa `get_activity`.
+Auditoría de código de `Taxuspt/garmin_mcp` en `a2ca5fcac34524b83814fe2fcf3d479f8a75983f`. El paquete instalado declara ese mismo SHA en `garmin_mcp-0.1.0.dist-info/direct_url.json`. Esta auditoría no llamó a Garmin ni descargó archivos reales. `get_activity_splits` ya está habilitada como lectura bajo demanda; las herramientas FIT y de descarga descritas aquí siguen fuera de la allowlist.
 
 | Necesidad | Herramienta upstream y respuesta | Límite confirmado |
 |---|---|---|
@@ -12,4 +12,4 @@ Auditoría de código de `Taxuspt/garmin_mcp` en `a2ca5fcac34524b83814fe2fcf3d47
 
 El FIT original puede diferir de ediciones hechas después en Garmin Connect; upstream advierte que `get_activity_fit_messages` no fusiona esas ediciones. Ninguna de estas herramientas asegura que una actividad tenga GPS, pulso, potencia o FIT disponible. El gateway deberá omitir métricas sin muestras y comprobar identidad, errores de texto, tamaño y continuidad de páginas antes de guardar datos.
 
-**Siguiente incremento concreto:** integrar `get_activity_splits` como lectura bajo demanda con fixtures sintéticas de una actividad con vueltas, otra sin vueltas y un fallo MCP. Curar y validar los campos y unidades en el gateway, separar estado/caché de vueltas del resumen y del detalle escalar, y mostrar las vueltas disponibles en la UI. Para series y mapa, preparar después un contrato de `get_activity_fit_messages` con paginación, límites de tamaño, selección estricta de campos y protección de coordenadas; no habilitar la descarga de archivos por defecto.
+`get_activity_splits` se integra con estado y caché propios, límites de tamaño y fixtures sintéticas. Para series y mapa, el siguiente incremento requiere un contrato de `get_activity_fit_messages` con paginación, límites de tamaño, selección estricta de campos y protección de coordenadas; la descarga de archivos permanece deshabilitada.
