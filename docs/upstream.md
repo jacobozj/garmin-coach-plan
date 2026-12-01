@@ -33,6 +33,31 @@ En el SHA fijado, `tools/list` exige un argumento `date` de tipo string. La desc
 
 Una lectura real de `get_sleep_summary` por `stdio` en el SHA fijado devolvió un objeto JSON con campos opcionales; se verificaron solo los nombres de campos, sin guardar ni imprimir sus valores. Esto confirma el transporte y el formato de una noche, no la cobertura histórica ni la disponibilidad de sensores en otras fechas.
 
+### Contrato de `get_activity`
+
+El esquema registrado en `tools/list` exige un único argumento `activity_id`, de tipo entero o string. El código upstream convierte el argumento con `int(activity_id)` antes de consultar Garmin: un string no numérico pasa la validación del esquema, pero termina en el error de texto descrito abajo. La respuesta exitosa es **un bloque de texto que contiene un objeto JSON**, no un objeto MCP tipado. No hay esquema de salida registrado.
+
+La herramienta construye un resumen a partir de `activityId`, `activityName`, `description`, `activityTypeDTO`, `eventTypeDTO`, `summaryDTO` y `metadataDTO`. Estos son los nombres que puede emitir; elimina cada clave cuyo valor sea `None`:
+
+| Grupo | Campos de salida | Etiquetas de unidad en upstream |
+|---|---|---|
+| Identidad | `id`, `name`, `description`, `type`, `event_type`, `parent_type` | `type` y `event_type` son claves Garmin; `event_type` puede faltar. |
+| Tiempo | `start_time_local`, `start_time_gmt`, `duration_seconds`, `moving_duration_seconds`, `elapsed_duration_seconds` | Tiempo en segundos; las horas son strings Garmin, sin zona explícita. |
+| Distancia y velocidad | `distance_meters`, `avg_speed_mps`, `max_speed_mps` | Metros y metros por segundo. |
+| Pulso y energía | `avg_hr_bpm`, `max_hr_bpm`, `min_hr_bpm`, `calories`, `bmr_calories` | Pulsaciones por minuto y calorías. |
+| Carrera | `avg_cadence`, `max_cadence`, `avg_stride_length_cm`, `avg_ground_contact_time_ms`, `avg_vertical_oscillation_cm`, `steps` | Cadencia y pasos según Garmin; centímetros y milisegundos donde indica el nombre. |
+| Potencia | `avg_power_watts`, `max_power_watts`, `normalized_power_watts` | Vatios. |
+| Efecto | `training_effect`, `anaerobic_training_effect`, `training_effect_label`, `training_load`, `moderate_intensity_minutes`, `vigorous_intensity_minutes` | Minutos donde indica el nombre; otras escalas son valores Garmin. |
+| Elevación | `elevation_gain_meters`, `elevation_loss_meters`, `max_elevation_meters`, `min_elevation_meters` | Metros. |
+| Recuperación y percepción | `recovery_hr_bpm`, `body_battery_impact`, `workout_feel`, `workout_rpe` | Valores Garmin; no inferir su escala ni significado si falta el dato. |
+| Metadatos | `lap_count`, `has_splits`, `device_manufacturer` | `has_splits` indica existencia, no incluye los splits. |
+
+Si Garmin no devuelve una actividad, upstream responde con texto `No activity found with ID {id}`. Cualquier excepción, incluso un ID inválido o un fallo de autenticación, se convierte en texto `Error retrieving activity: {detalle}`. Como en otras herramientas de este SHA, el adaptador debe reconocer estos textos aunque MCP indique `isError=false`, no exponer el detalle original y distinguirlos de un JSON correcto. Un objeto JSON vacío o sin `id` no garantiza identidad: validar el ID solicitado antes de guardarlo.
+
+El resultado curado no contiene ruta, coordenadas, vueltas ni series temporales. `has_splits` no equivale a recibir los splits. No se verificó todavía una lectura real de detalle con la cuenta; los campos y las unidades anteriores proceden del código fijado y pueden faltar según disciplina, dispositivo y sensores. Las [fixtures de detalle](../fixtures/activity_detail_examples.json) son sintéticas: un caso con sensores y otro de fuerza sin métricas inventadas.
+
+El código copia valores de Garmin sin conversión ni comprobación de escala. Los sufijos de unidad describen el contrato publicado por upstream, pero aún no validan cada valor frente a una actividad real.
+
 `get_activities` en este SHA devuelve algunos fallos como texto (`Error retrieving activities: ...`) aunque MCP marque `isError=false`. El adaptador clasifica mensajes de autenticación, límite de solicitudes y fallos transitorios sin devolver el texto original a la API. Este contrato no incluye `Retry-After` estructurado; la sincronización usa esperas locales para reintentar y conserva el checkpoint si los intentos se agotan.
 
 ## Actualización
