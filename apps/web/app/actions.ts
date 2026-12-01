@@ -13,3 +13,13 @@ export async function startSync() {
     redirect("/?error=sync");
   }
 }
+
+export async function startHistorySync() {
+  try {
+    const job = await apiFetch<SyncJob>("/api/sync/history", { method: "POST" });
+    redirect(`/?sync=${encodeURIComponent(job.id)}`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect("/?error=history");
+  }
+}

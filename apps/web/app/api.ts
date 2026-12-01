@@ -30,6 +30,7 @@ export type ActivityDetail = {
 
 export type SyncJob = {
   id: string;
+  full_history: boolean;
   recovery_job_id?: string;
   status: string;
   page_count: number;

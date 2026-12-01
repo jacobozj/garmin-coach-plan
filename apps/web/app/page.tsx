@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { apiFetch, type ActivityPage, type ConnectionStatus, type RecoveryJob, type SyncJob } from "./api";
-import { startSync } from "./actions";
+import { startHistorySync, startSync } from "./actions";
 import { Refresh } from "./refresh";
 
 export const dynamic = "force-dynamic";
@@ -62,7 +62,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
           <p className="section-kicker">Historial deportivo</p>
           <h1 id="page-title">Cada sesión cuenta.</h1>
           <p>Tu entrenamiento en un solo lugar, con el contexto necesario para entender cómo avanzas.</p>
-          <form action={startSync}><button className="sync-button" type="submit">Sincronizar actividades <span aria-hidden="true">↗</span></button></form>
+          <div className="sync-actions">
+            <form action={startSync}><button className="sync-button" type="submit">Sincronizar actividades <span aria-hidden="true">↗</span></button></form>
+            <form action={startHistorySync}><button className="sync-button sync-button-secondary" type="submit">Revisar todo el historial de actividades</button></form>
+          </div>
         </div>
         <div className="hero-summary" aria-label="Resumen del historial">
           <span className="summary-label">{filtered ? "Actividades encontradas" : "Actividades guardadas"}</span>
@@ -82,7 +85,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       </section>
 
       {params.error === "sync" ? <p className="notice error" role="alert">No se pudo iniciar la sincronización. Comprueba que la API esté disponible.</p> : null}
-      {job ? <p className="notice" role="status">Sincronización de actividades: {job.status === "succeeded" ? "completada" : job.status === "needs_auth" ? "requiere conectar Garmin" : job.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {job.processed_count} actividades procesadas en {job.page_count} páginas. {job.oldest_date_reached ? `Fecha más antigua alcanzada: ${job.oldest_date_reached}.` : "Aún no hay una fecha de actividad disponible."}</p> : null}
+      {params.error === "history" ? <p className="notice error" role="alert">No se pudo iniciar la revisión histórica. Puede haber otra sincronización activa; comprueba el estado e inténtalo de nuevo.</p> : null}
+      {job ? <p className="notice" role="status">{job.full_history ? "Revisión histórica" : "Sincronización reciente"} de actividades: {job.status === "succeeded" ? "completada" : job.status === "needs_auth" ? "requiere conectar Garmin" : job.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {job.processed_count} actividades procesadas en {job.page_count} páginas. {job.oldest_date_reached ? `Fecha más antigua alcanzada: ${job.oldest_date_reached}.` : "Aún no hay una fecha de actividad disponible."}</p> : null}
       {job?.last_error ? <p className="notice error">{job.last_error}</p> : null}
       {recoveryJob ? <p className="notice" role="status">Recuperación diaria: {recoveryJob.status === "succeeded" ? "completada" : recoveryJob.status === "needs_auth" ? "requiere conectar Garmin" : recoveryJob.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {recoveryJob.processed_days} días revisados entre {recoveryJob.start_date} y {recoveryJob.end_date}.</p> : null}
       {recoveryJob?.last_error ? <p className="notice error">{recoveryJob.last_error}</p> : null}
