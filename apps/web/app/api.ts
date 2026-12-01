@@ -22,6 +22,9 @@ export type ActivityDetail = {
     detail_status: "unloaded" | "loaded" | "empty";
     detail_loaded_at: string | null;
     detail: Record<string, unknown> | null;
+    splits_status: "unloaded" | "loaded" | "empty";
+    splits_loaded_at: string | null;
+    splits: { activity_id: string | number; lap_count: number; laps: Record<string, unknown>[] } | null;
     metrics: {
       moving_duration_seconds: number | null;
       avg_hr_bpm: number | null;
