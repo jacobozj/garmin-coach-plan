@@ -1,0 +1,18 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { apiFetch, type ActivityDetail } from "../../api";
+
+export async function loadActivityDetail(formData: FormData) {
+  const id = formData.get("activity_id");
+  if (typeof id !== "string" || !/^\d+$/.test(id)) redirect("/");
+
+  let failed = false;
+  try {
+    await apiFetch<ActivityDetail>(`/api/activities/${encodeURIComponent(id)}/detail-sync`, { method: "POST" });
+  } catch {
+    failed = true;
+  }
+
+  redirect(`/activities/${encodeURIComponent(id)}${failed ? "?detail_error=1" : ""}`);
+}
