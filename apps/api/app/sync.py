@@ -80,7 +80,7 @@ class SyncService:
                 return partial.id
             job = SyncJob(
                 id=str(uuid4()), account_id=self.account_id, status="queued", next_start=0,
-                page_count=0, processed_count=0, last_error=None,
+                page_count=0, processed_count=0, oldest_date_reached=None, last_error=None,
                 created_at=utc_now(), updated_at=utc_now(),
             )
             db.add(job)
@@ -172,6 +172,11 @@ class SyncService:
                     else:
                         for key, value in normalized.items():
                             setattr(existing, key, value)
+                dated = [day for day in page_dates if day is not None]
+                if dated:
+                    page_oldest = min(dated)
+                    if job.oldest_date_reached is None or page_oldest < job.oldest_date_reached:
+                        job.oldest_date_reached = page_oldest
                 job.page_count += 1
                 job.processed_count += len(items)
                 job.next_start = next_start if next_start is not None else cursor + len(items)
@@ -193,5 +198,6 @@ def job_dict(job: SyncJob) -> dict:
     return {
         "id": job.id, "status": job.status, "next_start": job.next_start,
         "page_count": job.page_count, "processed_count": job.processed_count,
+        "oldest_date_reached": job.oldest_date_reached.isoformat() if job.oldest_date_reached else None,
         "last_error": job.last_error, "updated_at": job.updated_at.isoformat(),
     }

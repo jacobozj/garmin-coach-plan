@@ -1,12 +1,14 @@
 import asyncio
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from sqlalchemy import func, select
 
 from apps.api.app.garmin.gateway import GarminUnavailable
 from apps.api.app.persistence.database import make_session_factory
 from apps.api.app.persistence.models import Activity, Base, SyncJob
-from apps.api.app.sync import SyncService
+from apps.api.app.sync import SyncService, job_dict
 
 
 class PagedGateway:
@@ -25,6 +27,27 @@ class PagedGateway:
         return {"activities": items, "has_more": start == 0, "next_start": 2 if start == 0 else None}
 
 
+def test_sync_date_migration_preserves_existing_jobs(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0002")
+    sessions = make_session_factory(url)
+    with sessions.kw["bind"].begin() as connection:
+        connection.exec_driver_sql(
+            "INSERT INTO sync_jobs (id, account_id, status, next_start, page_count, "
+            "processed_count, last_error, created_at, updated_at) VALUES "
+            "('old-job', 'primary', 'partial', 2, 1, 2, NULL, "
+            "'2026-11-25 12:00:00', '2026-11-25 12:00:00')"
+        )
+
+    command.upgrade(config, "head")
+    with sessions() as db:
+        job = db.get(SyncJob, "old-job")
+        assert job.next_start == 2
+        assert job_dict(job)["oldest_date_reached"] is None
+
+
 def test_sync_persists_checkpoint_resumes_and_upserts(tmp_path):
     sessions = make_session_factory(f"sqlite:///{tmp_path / 'sync.db'}")
     Base.metadata.create_all(sessions.kw["bind"])
@@ -36,6 +59,7 @@ def test_sync_persists_checkpoint_resumes_and_upserts(tmp_path):
         job = db.get(SyncJob, job_id)
         assert job.status == "partial"
         assert job.next_start == 2
+        assert job_dict(job)["oldest_date_reached"] == "2026-11-24"
         assert db.scalar(select(func.count()).select_from(Activity)) == 2
 
     gateway.fail_at = None
@@ -46,6 +70,7 @@ def test_sync_persists_checkpoint_resumes_and_upserts(tmp_path):
         job = db.get(SyncJob, job_id)
         assert job.status == "succeeded"
         assert job.processed_count == 3
+        assert job_dict(job)["oldest_date_reached"] == "2026-11-24"
         assert db.scalar(select(func.count()).select_from(Activity)) == 2
         updated = db.scalar(select(Activity).where(Activity.external_id == "11"))
         assert updated.name == "Rodaje corregido"
@@ -100,10 +125,12 @@ def test_missing_dates_require_full_incremental_scan(tmp_path):
 
     gateway.ids.insert(0, 6)
     gateway.calls.clear()
-    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    last_job_id = sync.create_or_resume()
+    asyncio.run(sync.run_job(last_job_id, page_size=2))
     assert gateway.calls == [0, 2, 4]
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(Activity)) == 6
+        assert job_dict(db.get(SyncJob, last_job_id))["oldest_date_reached"] is None
 
 
 def test_incremental_date_overlap_finds_late_activity_after_known_first_page(tmp_path):
@@ -143,6 +170,44 @@ def test_incremental_date_overlap_finds_late_activity_after_known_first_page(tmp
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(Activity)) == 6
         assert db.scalar(select(Activity).where(Activity.external_id == "6")).local_date.isoformat() == "2026-11-10"
+
+
+def test_oldest_date_keeps_dated_coverage_when_page_has_missing_dates(tmp_path):
+    class MixedDatesGateway:
+        def __init__(self):
+            self.fail_next_page = True
+
+        async def list_activities(self, start, limit):
+            if start == 1 and self.fail_next_page:
+                raise GarminUnavailable("Garmin no disponible")
+            items = (
+                [{"id": 1, "start_time": "2026-11-25 07:00:00"}]
+                if start == 0 else [{"id": 2}, {"id": 3, "start_time": "2026-10-10 07:00:00"}]
+            )
+            return {
+                "activities": items, "has_more": start == 0,
+                "next_start": 1 if start == 0 else None,
+            }
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'mixed_dates.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = MixedDatesGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota")
+    job_id = sync.create_or_resume()
+    asyncio.run(sync.run_job(job_id, page_size=2))
+    with sessions() as db:
+        job = db.get(SyncJob, job_id)
+        assert job.status == "partial"
+        assert job.next_start == 1
+        assert job_dict(job)["oldest_date_reached"] == "2026-11-25"
+
+    gateway.fail_next_page = False
+    restarted = SyncService(sessions, gateway, "America/Bogota")
+    assert restarted.create_or_resume() == job_id
+    asyncio.run(restarted.run_job(job_id, page_size=2))
+    with sessions() as db:
+        assert db.get(SyncJob, job_id).status == "succeeded"
+        assert job_dict(db.get(SyncJob, job_id))["oldest_date_reached"] == "2026-10-10"
 
 
 def test_transient_read_recovers_without_replaying_committed_page(tmp_path, monkeypatch):
