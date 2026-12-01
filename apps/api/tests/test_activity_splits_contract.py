@@ -14,7 +14,12 @@ EXAMPLES = ROOT / "fixtures" / "activity_splits_examples.json"
 def test_split_fixture_is_synthetic_utc_and_contains_no_location():
     fixture = json.loads(EXAMPLES.read_text(encoding="utf-8"))
     assert fixture["synthetic"] is True
+    assert fixture["text_outcomes"] == {
+        "missing": "No splits found for activity with ID 910003",
+        "failure": "Error retrieving activity splits: synthetic connection failure",
+    }
     case = fixture["cases"]["demo-101"]
+    assert fixture["cases"]["demo-102"] is None
     assert case["lap_count"] == len(case["laps"]) == 2
     assert all(lap["start_time_gmt"].endswith("Z") for lap in case["laps"])
     assert all(

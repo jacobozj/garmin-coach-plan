@@ -1,6 +1,10 @@
 {
   "synthetic": true,
   "upstream_sha": "a2ca5fcac34524b83814fe2fcf3d479f8a75983f",
+  "text_outcomes": {
+    "missing": "No splits found for activity with ID 910003",
+    "failure": "Error retrieving activity splits: synthetic connection failure"
+  },
   "cases": {
     "demo-101": {
       "activity_id": "demo-101",
@@ -26,6 +30,7 @@
           "avg_hr_bpm": 145
         }
       ]
-    }
+    },
+    "demo-102": null
   }
 }
