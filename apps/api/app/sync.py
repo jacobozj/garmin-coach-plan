@@ -61,25 +61,29 @@ class SyncService:
         self.zone = ZoneInfo(timezone_name)
         self.account_id = account_id
 
-    def create_or_resume(self) -> str:
+    def create_or_resume(self, full_history: bool = False) -> str:
         with self.sessions.begin() as db:
             active = db.scalar(
                 select(SyncJob).where(SyncJob.account_id == self.account_id, SyncJob.status.in_(ACTIVE_STATES))
                 .order_by(SyncJob.created_at.desc())
             )
             if active:
+                if active.full_history != full_history:
+                    raise ValueError("Ya hay una sincronización de actividades de otro tipo en curso")
                 return active.id
             partial = db.scalar(
                 select(SyncJob).where(SyncJob.account_id == self.account_id, SyncJob.status.in_(("partial", "needs_auth")))
                 .order_by(SyncJob.created_at.desc())
             )
             if partial:
+                if partial.full_history != full_history:
+                    raise ValueError("Reanuda la sincronización de actividades pendiente antes de cambiar de tipo")
                 partial.status = "queued"
                 partial.last_error = None
                 partial.updated_at = utc_now()
                 return partial.id
             job = SyncJob(
-                id=str(uuid4()), account_id=self.account_id, status="queued", next_start=0,
+                id=str(uuid4()), account_id=self.account_id, status="queued", full_history=full_history, next_start=0,
                 page_count=0, processed_count=0, oldest_date_reached=None, last_error=None,
                 created_at=utc_now(), updated_at=utc_now(),
             )
@@ -98,7 +102,7 @@ class SyncService:
         with self.sessions() as db:
             job = db.get(SyncJob, job_id)
             incremental = bool(
-                job and job.next_start == 0 and job.processed_count == 0
+                job and not job.full_history and job.next_start == 0 and job.processed_count == 0
                 and db.scalar(select(SyncJob.id).where(
                     SyncJob.account_id == self.account_id,
                     SyncJob.status == "succeeded",
@@ -196,7 +200,7 @@ class SyncService:
 
 def job_dict(job: SyncJob) -> dict:
     return {
-        "id": job.id, "status": job.status, "next_start": job.next_start,
+        "id": job.id, "status": job.status, "full_history": job.full_history, "next_start": job.next_start,
         "page_count": job.page_count, "processed_count": job.processed_count,
         "oldest_date_reached": job.oldest_date_reached.isoformat() if job.oldest_date_reached else None,
         "last_error": job.last_error, "updated_at": job.updated_at.isoformat(),
