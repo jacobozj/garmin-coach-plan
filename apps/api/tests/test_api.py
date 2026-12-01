@@ -1,4 +1,5 @@
 import asyncio
+import time
 from datetime import date
 
 from fastapi.testclient import TestClient
@@ -112,3 +113,23 @@ def test_sync_starts_recent_recovery_job(tmp_path):
     status = client.get(f"/api/recovery/sync/{recovery_id}")
     assert status.status_code == 200
     assert (date.fromisoformat(status.json()["end_date"]) - date.fromisoformat(status.json()["start_date"])).days == 6
+
+
+def test_demo_sync_finishes_both_read_jobs(tmp_path):
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'both.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    with TestClient(create_app(DemoGarminGateway(), sessions)) as client:
+        response = client.post("/api/sync")
+        assert response.status_code == 202
+        activity_id = response.json()["id"]
+        recovery_id = response.json()["recovery_job_id"]
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            activity = client.get(f"/api/sync/{activity_id}").json()
+            recovery = client.get(f"/api/recovery/sync/{recovery_id}").json()
+            if activity["status"] == recovery["status"] == "succeeded":
+                break
+            time.sleep(0.01)
+        assert activity["status"] == "succeeded"
+        assert recovery["status"] == "succeeded"
+        assert client.get("/api/activities").json()["total"] == 3
