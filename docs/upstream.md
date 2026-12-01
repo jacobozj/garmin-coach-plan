@@ -13,7 +13,7 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 | Necesidad | Herramienta en el SHA | Estado en esta app |
 |---|---|---|
 | Listar actividades paginadas | `get_activities(start, limit)`; límite upstream 100 | Integrada y comprobada con cuenta autorizada. |
-| Detalle de actividad | `get_activity` | Disponible upstream; aún no integrada. |
+| Detalle de actividad | `get_activity` | Integrado bajo demanda con caché local de campos escalares; contrato probado con fixtures sintéticas, sin lectura real de detalle todavía. |
 | Perfil y unidades | `get_user_profile`, `get_unit_system`, otras | Disponible upstream; aún no integrada. |
 | Resumen de sueño diario | `get_sleep_summary(date)` | Integrado y comprobado con una lectura autorizada de una noche reciente; sin publicar valores personales. |
 | Métricas de salud y entrenamiento | Herramientas `get_*` por dominio | Disponibles según datos de Garmin; aún no integradas ni verificadas con cuenta. |
