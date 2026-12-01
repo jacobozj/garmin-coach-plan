@@ -134,10 +134,14 @@ def create_app(
         return {"mode": mode, "tools": [asdict(tool) for tool in tools]}
 
     @app.get("/api/connection")
-    def connection() -> dict:
+    async def connection() -> dict:
         if isinstance(gateway, LocalMcpGarminGateway):
-            return {"mode": mode, **gateway.connection_status()}
-        return {"mode": "demo", "mcp_ready": False, "garmin_tokens_present": False}
+            return {
+                "mode": mode,
+                **gateway.connection_status(),
+                "mcp_connecting": mcp_start_task is not None and not mcp_start_task.done(),
+            }
+        return {"mode": "demo", "mcp_ready": False, "mcp_connecting": False, "garmin_tokens_present": False}
 
     @app.get("/api/activities")
     def activities(

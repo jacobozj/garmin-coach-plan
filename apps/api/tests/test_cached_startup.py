@@ -58,6 +58,7 @@ def test_cached_activities_load_before_mcp_and_interrupted_job_waits(tmp_path, m
             assert gateway.started.wait(1)
             assert not gateway.release.is_set(), "FastAPI waited for MCP before serving the cache"
             assert client.get("/api/activities").json()["activities"][0]["id"] == "cached-1"
+            assert client.get("/api/connection").json()["mcp_connecting"] is True
             assert client.get(f"/api/sync/{job_id}").json()["status"] == "queued"
 
             gateway.release.set()
@@ -67,6 +68,7 @@ def test_cached_activities_load_before_mcp_and_interrupted_job_waits(tmp_path, m
                     break
                 time.sleep(0.01)
             assert client.get(f"/api/sync/{job_id}").json()["status"] == "succeeded"
+            assert client.get("/api/connection").json()["mcp_connecting"] is False
     finally:
         gateway.release.set()
         timer.cancel()

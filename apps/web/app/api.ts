@@ -64,6 +64,7 @@ export type RecoveryPage = {
 export type ConnectionStatus = {
   mode: "demo" | "real";
   mcp_ready: boolean;
+  mcp_connecting: boolean;
   garmin_tokens_present: boolean;
 };
 

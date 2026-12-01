@@ -84,7 +84,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
         <div>
           <h2>{connection?.mode === "demo" ? "Modo de demostración" : connection?.garmin_tokens_present ? "Cuenta Garmin preparada" : "Conecta tu cuenta Garmin"}</h2>
           <p>{connection?.mode === "demo" ? "Las sesiones que ves son sintéticas. Puedes probar la interfaz sin usar tu cuenta." : connection?.garmin_tokens_present ? "Hay tokens locales. Sincroniza para comprobar la lectura; si caducaron, vuelve a autenticarte." : "En la terminal del proyecto ejecuta .\\scripts\\connect-garmin.ps1 y reinicia la API. Tus credenciales no se guardan en esta web."}</p>
-          {connection?.mode === "real" ? <small>MCP local: {connection.mcp_ready ? "iniciado" : "no disponible"}</small> : null}
+          {connection?.mode === "real" ? <small>MCP local: {connection.mcp_connecting ? "conectando" : connection.mcp_ready ? "iniciado" : "no disponible"}</small> : null}
         </div>
       </section>
 
