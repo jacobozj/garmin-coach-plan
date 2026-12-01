@@ -45,6 +45,29 @@ def test_demo_capabilities_do_not_claim_real_schemas(tmp_path):
     assert [tool["name"] for tool in response.json()["tools"]] == ["get_activities", "get_sleep_summary"]
 
 
+def test_cache_status_shows_only_successful_current_account_jobs(tmp_path):
+    client, sync = demo_client(tmp_path)
+    empty = client.get("/api/cache-status").json()
+    assert empty["timezone"] == "America/Bogota"
+    assert empty["activities_last_success"] is None
+    assert empty["recovery_last_success"] is None
+
+    with sync.sessions.begin() as db:
+        db.add(SyncJob(
+            id="other-success", account_id="primary", status="succeeded",
+            next_start=0, page_count=0, processed_count=0, last_error=None,
+            created_at=utc_now(), updated_at=utc_now(),
+        ))
+    assert client.get("/api/cache-status").json()["activities_last_success"] is None
+
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    recovery = RecoverySyncService(sync.sessions, sync.gateway, "demo")
+    asyncio.run(recovery.run_job(recovery.create_or_resume(date(2026, 11, 25), date(2026, 11, 25))))
+    status = client.get("/api/cache-status").json()
+    assert status["activities_last_success"].endswith("+00:00")
+    assert status["recovery_last_success"].endswith("+00:00")
+
+
 def test_pagination_rejects_invalid_values(tmp_path):
     client, _ = demo_client(tmp_path)
     assert client.get("/api/activities?offset=-1").status_code == 422

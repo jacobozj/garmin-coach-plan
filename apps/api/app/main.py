@@ -143,6 +143,21 @@ def create_app(
             }
         return {"mode": "demo", "mcp_ready": False, "mcp_connecting": False, "garmin_tokens_present": False}
 
+    @app.get("/api/cache-status")
+    def cache_status() -> dict:
+        with sessions() as db:
+            activities_last_success = db.scalar(select(func.max(SyncJob.updated_at)).where(
+                SyncJob.account_id == account_id, SyncJob.status == "succeeded",
+            ))
+            recovery_last_success = db.scalar(select(func.max(RecoverySyncJob.updated_at)).where(
+                RecoverySyncJob.account_id == account_id, RecoverySyncJob.status == "succeeded",
+            ))
+        return {
+            "mode": mode, "timezone": sync.zone.key,
+            "activities_last_success": utc_isoformat(activities_last_success),
+            "recovery_last_success": utc_isoformat(recovery_last_success),
+        }
+
     @app.get("/api/activities")
     def activities(
         offset: int = Query(default=0, ge=0),
