@@ -52,6 +52,8 @@ Abrir **http://localhost:3000** y pulsar «Sincronizar actividades». Aparecerá
 
 Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y reiniciar la API. El SDK solo registra herramientas de lectura en esta etapa. No se envían workouts ni se modifican datos de Garmin.
 
+Al reiniciar la API, las actividades y métricas ya guardadas en SQLite quedan disponibles mientras Garmin MCP se conecta en segundo plano. La web indica «conectando» durante ese arranque. Los jobs interrumpidos esperan a que termine el intento de conexión antes de reanudarse; si falla, la caché sigue siendo consultable y el estado de conexión muestra que MCP no está disponible.
+
 El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden requerir una revisión histórica explícita.
 El botón «Revisar todo el historial de actividades» vuelve a recorrer todas las páginas disponibles desde el inicio, actualiza actividades existentes sin duplicarlas y reanuda desde el último checkpoint si la lectura se interrumpe. Si hay una sincronización pendiente de otro tipo, la API responde `409` hasta terminarla o reanudarla.
 
