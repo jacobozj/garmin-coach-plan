@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from apps.api.app.garmin.gateway import GarminUnavailable
 
 ROOT = Path(__file__).resolve().parents[3]
 EXAMPLES = ROOT / "fixtures" / "activity_splits_examples.json"
+ACTIVITIES = ROOT / "fixtures" / "demo_activities.json"
 
 
 def test_split_fixture_is_synthetic_utc_and_contains_no_location():
@@ -19,9 +21,19 @@ def test_split_fixture_is_synthetic_utc_and_contains_no_location():
         "failure": "Error retrieving activity splits: synthetic connection failure",
     }
     case = fixture["cases"]["demo-101"]
+    activities = json.loads(ACTIVITIES.read_text(encoding="utf-8"))["activities"]
+    activity = next(item for item in activities if item["id"] == "demo-101")
+    activity_start = datetime.strptime(activity["start_time"], "%Y-%m-%d %H:%M:%S").replace(
+        tzinfo=timezone(timedelta(hours=-5))
+    ).astimezone(timezone.utc)
     assert fixture["cases"]["demo-102"] is None
     assert case["lap_count"] == len(case["laps"]) == 2
     assert all(lap["start_time_gmt"].endswith("Z") for lap in case["laps"])
+    assert all(
+        activity_start <= datetime.fromisoformat(lap["start_time_gmt"].replace("Z", "+00:00"))
+        <= activity_start + timedelta(seconds=activity["duration_seconds"])
+        for lap in case["laps"]
+    )
     assert all(
         not any(word in key.casefold() for word in ("latitude", "longitude", "route", "polyline"))
         for lap in case["laps"] for key in lap
