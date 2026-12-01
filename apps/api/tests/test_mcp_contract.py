@@ -99,3 +99,39 @@ def test_empty_page_text_must_match_requested_cursor(tmp_path):
 
     with pytest.raises(GarminUnavailable, match="no estructurada"):
         asyncio.run(WrongPageGateway(tmp_path).list_activities(0, 1))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ('{"id": 123, "avg_hr_bpm": 142}', {"id": 123, "avg_hr_bpm": 142}),
+        ("No activity found with ID 123", None),
+    ],
+)
+def test_get_activity_parses_pinned_text_contract(tmp_path, text, expected):
+    class FakeGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            assert (method, args) == ("call_tool", ("get_activity", {"activity_id": "123"}))
+            return SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=text)])
+
+    assert asyncio.run(FakeGateway(tmp_path).get_activity("123")) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Error retrieving activity: login failed; private account",
+        "No activity found with ID 999",
+        '{"id": 999}',
+        "not json",
+        "[]",
+    ],
+)
+def test_get_activity_rejects_errors_and_wrong_payloads(tmp_path, text):
+    class FakeGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            return SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=text)])
+
+    with pytest.raises(GarminUnavailable) as error:
+        asyncio.run(FakeGateway(tmp_path).get_activity("123"))
+    assert "private account" not in str(error.value)
