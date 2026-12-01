@@ -6,7 +6,7 @@ import os
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -21,10 +21,17 @@ from .persistence.models import Activity, SyncJob
 from .sync import SyncService, job_dict
 
 
+def utc_isoformat(value: datetime | None) -> str | None:
+    if value is None:
+        return None
+    aware = value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return aware.isoformat()
+
+
 def activity_dict(row: Activity) -> dict:
     return {
         "id": row.external_id, "name": row.name, "type": row.sport,
-        "start_utc": row.start_utc.isoformat() if row.start_utc else None,
+        "start_utc": utc_isoformat(row.start_utc),
         "local_date": row.local_date.isoformat() if row.local_date else None,
         "duration_seconds": row.duration_s, "distance_meters": row.distance_m,
     }

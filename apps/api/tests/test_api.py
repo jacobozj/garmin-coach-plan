@@ -30,6 +30,7 @@ def test_demo_activities_are_cached_synthetic_and_paginated(tmp_path):
     assert body["total"] == 3
     assert len(body["activities"]) == 1
     assert body["activities"][0]["id"].startswith("demo-")
+    assert body["activities"][0]["start_utc"].endswith("+00:00")
 
 
 def test_demo_capabilities_do_not_claim_real_schemas(tmp_path):
