@@ -25,6 +25,8 @@ class Activity(Base):
     duration_s: Mapped[float | None] = mapped_column(Float)
     distance_m: Mapped[float | None] = mapped_column(Float)
     source_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    detail_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    detail_loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

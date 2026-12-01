@@ -125,6 +125,8 @@ def test_get_activity_parses_pinned_text_contract(tmp_path, text, expected):
         '{"id": 999}',
         "not json",
         "[]",
+        "{}",
+        '{"id": true}',
     ],
 )
 def test_get_activity_rejects_errors_and_wrong_payloads(tmp_path, text):

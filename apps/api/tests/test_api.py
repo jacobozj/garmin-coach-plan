@@ -42,7 +42,7 @@ def test_demo_capabilities_do_not_claim_real_schemas(tmp_path):
     response = client.get("/api/capabilities")
     assert response.status_code == 200
     assert response.json()["mode"] == "demo"
-    assert [tool["name"] for tool in response.json()["tools"]] == ["get_activities", "get_sleep_summary"]
+    assert [tool["name"] for tool in response.json()["tools"]] == ["get_activities", "get_activity", "get_sleep_summary"]
 
 
 def test_cache_status_shows_only_successful_current_account_jobs(tmp_path):
@@ -90,12 +90,133 @@ def test_filters_and_cached_detail(tmp_path):
     assert detail.status_code == 200
     assert detail.json()["activity"]["id"] == selected["id"]
     assert "metrics" in detail.json()["activity"]
+    assert detail.json()["activity"]["detail_status"] == "unloaded"
+    assert detail.json()["activity"]["detail"] is None
     assert client.get("/api/activities/not-found").status_code == 404
 
     strength = client.get("/api/activities/demo-103").json()["activity"]
     assert strength["type"] == "strength_training"
     assert strength["distance_meters"] is None
     assert strength["metrics"]["avg_hr_bpm"] is None
+
+
+def test_activity_detail_sync_is_cached_and_preserves_summary(tmp_path):
+    class CountingGateway(DemoGarminGateway):
+        calls = 0
+
+        async def get_activity(self, activity_id):
+            self.calls += 1
+            return await super().get_activity(activity_id)
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'detail.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = CountingGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota", "demo")
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    client = TestClient(create_app(gateway, sessions))
+    original = client.get("/api/activities/demo-101").json()["activity"]
+    assert gateway.calls == 0
+
+    first = client.post("/api/activities/demo-101/detail-sync")
+    assert first.status_code == 200
+    loaded = first.json()["activity"]
+    assert loaded["detail_status"] == "loaded"
+    assert loaded["detail_loaded_at"] is not None
+    assert loaded["detail"]["description"] == "Detalle sintético de demostración"
+    assert loaded["duration_seconds"] == original["duration_seconds"]
+    assert client.post("/api/activities/demo-101/detail-sync").json()["activity"] == loaded
+    assert client.get("/api/activities/demo-101").json()["activity"] == loaded
+    assert gateway.calls == 1
+
+    # A later summary sync must not erase the separately cached detail.
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    assert client.get("/api/activities/demo-101").json()["activity"]["detail"] == loaded["detail"]
+    assert client.post("/api/activities/unknown/detail-sync").status_code == 404
+
+
+def test_activity_detail_missing_and_failure_are_distinct(tmp_path):
+    from apps.api.app.garmin.gateway import GarminUnavailable
+
+    class VariableGateway(DemoGarminGateway):
+        calls = 0
+        fail = False
+
+        async def get_activity(self, activity_id):
+            self.calls += 1
+            if self.fail:
+                raise GarminUnavailable("Lectura temporalmente no disponible")
+            return None
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'missing.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = VariableGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota", "demo")
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    client = TestClient(create_app(gateway, sessions))
+
+    gateway.fail = True
+    failed = client.post("/api/activities/demo-101/detail-sync")
+    assert failed.status_code == 503
+    assert client.get("/api/activities/demo-101").json()["activity"]["detail_status"] == "unloaded"
+    gateway.fail = False
+    empty = client.post("/api/activities/demo-101/detail-sync").json()["activity"]
+    assert empty["detail_status"] == "empty"
+    assert empty["detail"] is None
+    assert empty["detail_loaded_at"] is not None
+    assert client.post("/api/activities/demo-101/detail-sync").json()["activity"] == empty
+    assert gateway.calls == 2
+
+
+def test_activity_detail_concurrent_posts_call_gateway_once(tmp_path):
+    import httpx
+
+    class SlowGateway(DemoGarminGateway):
+        calls = 0
+
+        async def get_activity(self, activity_id):
+            self.calls += 1
+            await asyncio.sleep(0.02)
+            return await super().get_activity(activity_id)
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'concurrent.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = SlowGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota", "demo")
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    app = create_app(gateway, sessions)
+
+    async def request_twice():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            return await asyncio.gather(*(
+                client.post("/api/activities/demo-101/detail-sync") for _ in range(2)
+            ))
+
+    responses = asyncio.run(request_twice())
+    assert [response.status_code for response in responses] == [200, 200]
+    assert responses[0].json() == responses[1].json()
+    assert gateway.calls == 1
+
+
+def test_activity_detail_rejects_unexpected_or_unidentified_payload(tmp_path):
+    class BadGateway(DemoGarminGateway):
+        payload = {"secret_route": [[1, 2]], "avg_hr_bpm": 123}
+
+        async def get_activity(self, activity_id):
+            return self.payload
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'bad.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = BadGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota", "demo")
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    client = TestClient(create_app(gateway, sessions))
+    assert client.post("/api/activities/demo-101/detail-sync").status_code == 503
+    assert client.get("/api/activities/demo-101").json()["activity"]["detail_status"] == "unloaded"
+
+    gateway.payload = {"id": "demo-101", "avg_hr_bpm": 123, "secret_route": [[1, 2]]}
+    response = client.post("/api/activities/demo-101/detail-sync")
+    assert response.status_code == 200
+    assert response.json()["activity"]["detail"] == {"id": "demo-101", "avg_hr_bpm": 123}
 
 
 def test_sync_status_is_scoped_to_current_account(tmp_path):

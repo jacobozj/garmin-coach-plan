@@ -165,6 +165,9 @@ class LocalMcpGarminGateway:
             raise GarminUnavailable("Respuesta de detalle no estructurada") from exc
         if not isinstance(payload, dict):
             raise GarminUnavailable("Respuesta de detalle inválida")
-        if "id" in payload and str(payload["id"]) != str(int(activity_id)):
+        upstream_id = payload.get("id")
+        if not isinstance(upstream_id, (str, int)) or isinstance(upstream_id, bool):
+            raise GarminUnavailable("Respuesta de detalle sin ID válido")
+        if str(upstream_id) != str(int(activity_id)):
             raise GarminUnavailable("El detalle no corresponde a la actividad solicitada")
         return payload
