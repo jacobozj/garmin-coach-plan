@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { apiFetch, type ActivityDetail } from "../../api";
-import { loadActivityDetail } from "./actions";
+import { loadActivityDetail, loadActivitySplits } from "./actions";
 
 export const dynamic = "force-dynamic";
 
@@ -63,12 +63,36 @@ function detailMetrics(detail: Detail, sport: string): { title: string; items: M
   return groups.map((group) => ({ ...group, items: group.items.filter((item): item is Metric => item !== null) })).filter((group) => group.items.length > 0);
 }
 
+function lapMetrics(lap: Detail, sport: string): Metric[] {
+  const isRun = /run|correr|trot|carrera/i.test(sport);
+  const metric = (key: string, label: string, unit: string, scale = 1): Metric | null => {
+    const value = numeric(lap, key);
+    return value == null ? null : { label, value: formatted(value * scale, unit) };
+  };
+  const speed = numeric(lap, "avg_speed_mps");
+  const paceSeconds = speed != null && speed > 0 ? Math.round(1000 / speed) : null;
+  const pace = paceSeconds == null ? null : {
+    label: "Ritmo calculado",
+    value: `${Math.floor(paceSeconds / 60)}:${String(paceSeconds % 60).padStart(2, "0")} min/km`,
+  };
+  return [
+    metric("distance_meters", "Distancia", "km", 1 / 1000),
+    metric("duration_seconds", "Duración", "min", 1 / 60),
+    isRun ? pace : metric("avg_speed_mps", "Velocidad media", "km/h", 3.6),
+    metric("avg_hr_bpm", "Pulso medio", "lpm"),
+    metric("avg_power_watts", "Potencia media", "W"),
+    metric("elevation_gain_meters", "Ascenso", "m"),
+    metric("avg_cadence", "Cadencia", ""),
+    metric("avg_swolf", "SWOLF", ""),
+  ].filter((item): item is Metric => item !== null);
+}
+
 export default async function ActivityPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ detail_error?: string }>;
+  searchParams: Promise<{ detail_error?: string; splits_error?: string }>;
 }) {
   const { id } = await params;
-  const { detail_error: detailError } = await searchParams;
+  const { detail_error: detailError, splits_error: splitsError } = await searchParams;
   const result = await apiFetch<ActivityDetail>(`/api/activities/${encodeURIComponent(id)}`).catch(() => null);
   const activity = result?.activity;
   const detail = activity?.detail ?? null;
@@ -101,6 +125,18 @@ export default async function ActivityPage({ params, searchParams }: {
           {description ? <div className="detail-description"><h3>Descripción</h3><p>{description}</p></div> : null}
           {groups.length ? <div className="detail-groups">{groups.map((group) => <section key={group.title} className="detail-group"><h3>{group.title}</h3><dl>{group.items.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl></section>)}</div> : <p className="detail-callout">No hay métricas adicionales disponibles para esta actividad.</p>}
         </> : null}
+      </section>
+      <section className="activity-detail-section" aria-labelledby="activity-splits-title">
+        <div className="activity-detail-intro"><div><h2 id="activity-splits-title">Vueltas</h2><p>Segmentos registrados por Garmin, guardados localmente después de consultarlos.</p></div>{activity.splits_loaded_at ? <span>Consultadas {new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(activity.splits_loaded_at))} UTC</span> : null}</div>
+        {splitsError === "1" ? <p className="detail-alert" role="alert">No se pudieron consultar las vueltas. Inténtalo de nuevo cuando Garmin responda.</p> : null}
+        {activity.splits_status === "unloaded" ? <div className="detail-callout"><p>Las vueltas aún no se han consultado para esta actividad.</p><form action={loadActivitySplits}><input type="hidden" name="activity_id" value={id} /><button type="submit">Cargar vueltas</button></form></div> : null}
+        {activity.splits_status === "empty" ? <div className="detail-callout"><p>Garmin no devolvió vueltas para esta actividad.</p><span>El resumen y el detalle permanecen disponibles.</span></div> : null}
+        {activity.splits_status === "loaded" && activity.splits ? <ol className="lap-list">{activity.splits.laps.map((lap, index) => {
+          const lapNumber = numeric(lap, "lap_number") ?? index + 1;
+          const metrics = lapMetrics(lap, activity.type ?? "");
+          const started = typeof lap.start_time_gmt === "string" ? new Date(lap.start_time_gmt) : null;
+          return <li key={`${lapNumber}-${index}`} className="lap-card"><header><h3>Vuelta {lapNumber}</h3>{started && !Number.isNaN(started.valueOf()) ? <time dateTime={lap.start_time_gmt as string}>{new Intl.DateTimeFormat("es-CO", { timeStyle: "short", timeZone: "UTC" }).format(started)} UTC</time> : null}</header>{metrics.length ? <dl>{metrics.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}</dl> : <p>Sin métricas adicionales para esta vuelta.</p>}</li>;
+        })}</ol> : null}
       </section>
       <p className="detail-note">Solo se muestran campos presentes en los datos recibidos. Algunas métricas dependen del dispositivo y de los sensores usados.</p>
     </>}

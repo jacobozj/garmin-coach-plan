@@ -45,6 +45,29 @@
       }
     },
     {
+      "name": "get_activity_splits",
+      "input_schema": {
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Activity Id"
+          }
+        },
+        "required": [
+          "activity_id"
+        ],
+        "title": "get_activity_splitsArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "get_full_name",
       "input_schema": {
         "properties": {},

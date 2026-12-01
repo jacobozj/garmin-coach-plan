@@ -27,6 +27,8 @@ class Activity(Base):
     source_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     detail_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     detail_loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    splits_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    splits_loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 

@@ -19,7 +19,7 @@ from .gateway import Capability, GarminUnavailable, classify
 logger = logging.getLogger(__name__)
 
 
-READ_ALLOWLIST = "get_activities,get_activity,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
+READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
 
 
 def _read_error(message: str) -> GarminUnavailable:
@@ -170,4 +170,31 @@ class LocalMcpGarminGateway:
             raise GarminUnavailable("Respuesta de detalle sin ID válido")
         if str(upstream_id) != str(int(activity_id)):
             raise GarminUnavailable("El detalle no corresponde a la actividad solicitada")
+        return payload
+
+    async def get_activity_splits(self, activity_id: str) -> dict[str, Any] | None:
+        if not activity_id.isdecimal():
+            raise GarminUnavailable("ID de actividad Garmin inválido")
+        normalized_id = str(int(activity_id))
+        result = await self._request("call_tool", "get_activity_splits", {"activity_id": activity_id})
+        blocks = [block.text for block in result.content if block.type == "text"]
+        if result.isError:
+            raise _read_error(" ".join(blocks))
+        if len(blocks) != 1:
+            raise GarminUnavailable("Respuesta de vueltas inesperada")
+        if blocks[0] == f"No splits found for activity with ID {normalized_id}":
+            return None
+        if blocks[0].startswith("Error retrieving activity splits:"):
+            raise _read_error(blocks[0])
+        try:
+            payload = json.loads(blocks[0])
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Respuesta de vueltas no estructurada") from exc
+        if not isinstance(payload, dict) or not isinstance(payload.get("laps"), list):
+            raise GarminUnavailable("Respuesta de vueltas inválida")
+        upstream_id = payload.get("activity_id")
+        if not isinstance(upstream_id, (str, int)) or isinstance(upstream_id, bool):
+            raise GarminUnavailable("Respuesta de vueltas sin ID válido")
+        if str(upstream_id) != normalized_id:
+            raise GarminUnavailable("Las vueltas no corresponden a la actividad solicitada")
         return payload
