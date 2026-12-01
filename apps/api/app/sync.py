@@ -86,6 +86,16 @@ class SyncService:
             return [job.id for job in jobs]
 
     async def run_job(self, job_id: str, page_size: int = 100) -> None:
+        with self.sessions() as db:
+            job = db.get(SyncJob, job_id)
+            incremental = bool(
+                job and job.next_start == 0 and job.processed_count == 0
+                and db.scalar(select(SyncJob.id).where(
+                    SyncJob.account_id == self.account_id,
+                    SyncJob.status == "succeeded",
+                    SyncJob.id != job_id,
+                ).limit(1))
+            )
         while True:
             with self.sessions.begin() as db:
                 job = db.get(SyncJob, job_id)
@@ -114,6 +124,10 @@ class SyncService:
                 return
             with self.sessions.begin() as db:
                 job = db.get(SyncJob, job_id)
+                known_ids = set(db.scalars(select(Activity.external_id).where(
+                    Activity.account_id == self.account_id,
+                    Activity.external_id.in_(str(item["id"]) for item in items if item.get("id") is not None),
+                )).all())
                 for item in items:
                     normalized = normalize_activity(item, self.zone)
                     if normalized is None:
@@ -130,7 +144,12 @@ class SyncService:
                 job.page_count += 1
                 job.processed_count += len(items)
                 job.next_start = next_start if next_start is not None else cursor + len(items)
-                job.status = "running" if has_more else "succeeded"
+                # Refresh one fully known page, then stop. New activities on the
+                # first page still allow the next page to be checked for overlap.
+                reached_known_page = incremental and bool(items) and all(
+                    str(item.get("id")) in known_ids for item in items
+                )
+                job.status = "running" if has_more and not reached_known_page else "succeeded"
                 job.last_error = None
                 job.updated_at = utc_now()
                 done = job.status == "succeeded"

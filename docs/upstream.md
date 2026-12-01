@@ -12,7 +12,7 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 
 | Necesidad | Herramienta en el SHA | Estado en esta app |
 |---|---|---|
-| Listar actividades paginadas | `get_activities(start, limit)`; límite upstream 100 | Integrada como lectura en la API. Falta prueba con cuenta real. |
+| Listar actividades paginadas | `get_activities(start, limit)`; límite upstream 100 | Integrada y comprobada con cuenta autorizada. |
 | Detalle de actividad | `get_activity` | Disponible upstream; aún no integrada. |
 | Perfil y unidades | `get_user_profile`, `get_unit_system`, otras | Disponible upstream; aún no integrada. |
 | Métricas de salud y entrenamiento | Herramientas `get_*` por dominio | Disponibles según datos de Garmin; aún no integradas ni verificadas con cuenta. |
@@ -22,9 +22,9 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 | Enviar a dispositivo | `push_workout_to_device` | Disponible upstream; escritura deshabilitada en esta fase. |
 | Importar actividad completada | No se encontró `upload_activity` ni herramienta equivalente registrada | No soportada por esta integración; reevaluar antes de prometerla. |
 
-Esta matriz procede del código del SHA fijado (`activity_management.py`, `workouts.py`, `devices.py`, `tool_annotations.py` y `tool_profiles.py`). Se ejecutaron `initialize` y `tools/list` por stdio con una allowlist de seis lecturas y sin llamar a Garmin. Los esquemas reales están en [contracts/garmin_read_tools.json](contracts/garmin_read_tools.json); el comando reproducible es `python scripts/audit_upstream.py` en un entorno con ese SHA upstream instalado. La lectura real está pendiente de autenticación interactiva del usuario.
+Esta matriz procede del código del SHA fijado (`activity_management.py`, `workouts.py`, `devices.py`, `tool_annotations.py` y `tool_profiles.py`). Se ejecutaron `initialize` y `tools/list` por stdio con una allowlist de seis lecturas y sin llamar a Garmin. Los esquemas reales están en [contracts/garmin_read_tools.json](contracts/garmin_read_tools.json); el comando reproducible es `python scripts/audit_upstream.py` en un entorno con ese SHA upstream instalado. La lectura real paginada se comprobó con una cuenta autorizada; no se registran datos personales de esa prueba en el repositorio.
 
-El gateway local se probó por `stdio`: `initialize` y `tools/list` devolvieron seis herramientas sin tokens Garmin. La lectura real sigue pendiente de autenticación interactiva del usuario. No se ejecutaron escrituras.
+El gateway local se probó por `stdio`: `initialize` y `tools/list` devolvieron seis herramientas sin tokens Garmin. También se verificó una sincronización real exitosa. No se ejecutaron escrituras.
 
 ## Actualización
 

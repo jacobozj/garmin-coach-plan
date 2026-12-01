@@ -11,7 +11,21 @@ export type ActivityPage = {
   mode: "demo" | "real";
   source: "synthetic" | "garmin";
   total: number;
+  offset: number;
+  limit: number;
   activities: Activity[];
+};
+
+export type ActivityDetail = {
+  mode: "demo" | "real";
+  activity: Activity & {
+    metrics: {
+      moving_duration_seconds: number | null;
+      avg_hr_bpm: number | null;
+      max_hr_bpm: number | null;
+      calories: number | null;
+    };
+  };
 };
 
 export type SyncJob = {

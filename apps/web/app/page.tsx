@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { apiFetch, type ActivityPage, type ConnectionStatus, type SyncJob } from "./api";
 import { startSync } from "./actions";
 import { Refresh } from "./refresh";
@@ -20,10 +21,24 @@ function distance(meters: number | null) {
   return meters == null ? "—" : `${(meters / 1000).toLocaleString("es-CO", { maximumFractionDigits: 1 })} km`;
 }
 
-export default async function Home({ searchParams }: { searchParams: Promise<{ sync?: string; error?: string }> }) {
+type SearchParams = { sync?: string; error?: string; offset?: string; search?: string; sport?: string; from_date?: string; to_date?: string };
+
+export default async function Home({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
+  const offset = Math.max(0, Number.parseInt(params.offset ?? "0", 10) || 0);
+  const filters = new URLSearchParams({ offset: String(offset), limit: "20" });
+  for (const key of ["search", "sport", "from_date", "to_date"] as const) {
+    if (params[key]) filters.set(key, params[key]);
+  }
+  const filtered = Boolean(params.search || params.sport || params.from_date || params.to_date);
+  const invalidRange = Boolean(params.from_date && params.to_date && params.from_date > params.to_date);
+  const pageHref = (newOffset: number) => {
+    const query = new URLSearchParams(filters);
+    query.set("offset", String(newOffset));
+    return `/?${query.toString()}#history-title`;
+  };
   const [pageResult, jobResult, connectionResult] = await Promise.allSettled([
-    apiFetch<ActivityPage>("/api/activities?limit=20"),
+    invalidRange ? Promise.resolve(null) : apiFetch<ActivityPage>(`/api/activities?${filters.toString()}`),
     params.sync ? apiFetch<SyncJob>(`/api/sync/${encodeURIComponent(params.sync)}`) : Promise.resolve(null),
     apiFetch<ConnectionStatus>("/api/connection"),
   ]);
@@ -48,7 +63,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
           <form action={startSync}><button className="sync-button" type="submit">Sincronizar actividades <span aria-hidden="true">↗</span></button></form>
         </div>
         <div className="hero-summary" aria-label="Resumen del historial">
-          <span className="summary-label">Actividades guardadas</span>
+          <span className="summary-label">{filtered ? "Actividades encontradas" : "Actividades guardadas"}</span>
           <strong>{page?.total ?? "—"}</strong>
           <span className="summary-caption">{page?.mode === "demo" ? "Datos de demostración" : page ? "Datos de Garmin" : "API sin conexión"}</span>
           <div className="summary-lines" aria-hidden="true"><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /><i /></div>
@@ -71,17 +86,33 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ s
 
       <section className="history" aria-labelledby="history-title">
         <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><span>{page?.total ?? 0} en el historial</span></div>
-        {!page ? <div className="empty-state"><h3>La API no responde</h3><p>Inicia el backend y vuelve a cargar esta página. Tus datos guardados no se han borrado.</p></div> :
-          page.activities.length === 0 ? <div className="empty-state"><h3>Tu historial empieza aquí</h3><p>Sincroniza para cargar actividades. En modo demo verás sesiones sintéticas.</p></div> :
+        {invalidRange ? <p className="notice error" role="alert">La fecha inicial debe ser anterior o igual a la fecha final.</p> : null}
+        <form className="history-filters" action="/" method="get">
+          <label>Buscar por nombre<input name="search" defaultValue={params.search ?? ""} maxLength={100} placeholder="Ej. carrera" /></label>
+          <label>Deporte<select name="sport" defaultValue={params.sport ?? ""}>
+            <option value="">Todos</option>
+            {Object.entries(sportName).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select></label>
+          <label>Desde<input name="from_date" type="date" defaultValue={params.from_date ?? ""} /></label>
+          <label>Hasta<input name="to_date" type="date" defaultValue={params.to_date ?? ""} /></label>
+          <button type="submit">Aplicar filtros</button>
+          {filtered ? <Link href="/#history-title">Limpiar</Link> : null}
+        </form>
+        {!page ? invalidRange ? null : <div className="empty-state"><h3>La API no responde</h3><p>Inicia el backend y vuelve a cargar esta página. Tus datos guardados no se han borrado.</p></div> :
+          page.activities.length === 0 ? <div className="empty-state"><h3>{filtered ? "No hay actividades con esos filtros" : "Tu historial empieza aquí"}</h3><p>{filtered ? "Prueba otro nombre, deporte o rango de fechas." : "Sincroniza para cargar actividades. En modo demo verás sesiones sintéticas."}</p></div> :
           <div className="activity-list">
             {page.activities.map((activity) => (
               <article className="activity-row" key={activity.id}>
                 <span className="sport-pill">{sportName[activity.type ?? ""] ?? activity.type ?? "Otro deporte"}</span>
-                <div className="activity-main"><h3>{activity.name}</h3><p>{activity.local_date ? new Intl.DateTimeFormat("es-CO", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${activity.local_date}T12:00:00Z`)) : "Fecha no disponible"}</p></div>
+                <div className="activity-main"><h3><Link href={`/activities/${encodeURIComponent(activity.id)}`}>{activity.name}</Link></h3><p>{activity.local_date ? new Intl.DateTimeFormat("es-CO", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${activity.local_date}T12:00:00Z`)) : "Fecha no disponible"}</p></div>
                 <div className="activity-meta"><strong>{distance(activity.distance_meters)}</strong><span>{duration(activity.duration_seconds)}</span></div>
               </article>
             ))}
           </div>}
+        {page && page.total > 0 ? <nav className="history-pagination" aria-label="Páginas de actividades">
+          <span>Mostrando {page.offset + 1}–{Math.min(page.offset + page.activities.length, page.total)} de {page.total}</span>
+          <div>{page.offset > 0 ? <Link href={pageHref(Math.max(0, page.offset - page.limit))}>Anterior</Link> : null}{page.offset + page.limit < page.total ? <Link href={pageHref(page.offset + page.limit)}>Siguiente</Link> : null}</div>
+        </nav> : null}
       </section>
       <footer>Un espacio privado para entrenar con perspectiva.</footer>
     </main>

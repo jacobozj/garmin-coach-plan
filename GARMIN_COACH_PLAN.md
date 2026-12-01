@@ -117,7 +117,6 @@ garmin-coach/
   README.md
   .env.example
   .gitignore
-  compose.yaml
   apps/
     web/
       app/
@@ -500,19 +499,19 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 ## 14. Roadmap de implementación verificable
 
 ### Fase 0 — Auditoría y spike de integración
-- [ ] Inspeccionar repo actual e instrucciones.
-- [ ] Fijar SHA upstream y registrar licencia, runtime y dependencias.
-- [ ] Preparar compose, env.example y modo demo.
-- [ ] Implementar GarminGateway mínimo con tools/list y llamada de lectura.
-- [ ] Crear matriz de capacidades y fixtures anonimizados; comprobar importación de actividad y escritura de workout sin ejecutar mutaciones reales.
-- [ ] Documentar cómo autenticar la cuenta y cómo correr la app.
+- [x] Inspeccionar repo actual e instrucciones.
+- [x] Fijar SHA upstream y registrar licencia, runtime y dependencias.
+- [x] Preparar arranque local sin contenedores, `.env.example` y modo demo.
+- [x] Implementar GarminGateway mínimo con tools/list y llamada de lectura.
+- [x] Crear matriz de capacidades y fixtures sintéticas; comprobar importación de actividad y escritura de workout sin ejecutar mutaciones reales.
+- [x] Documentar cómo autenticar la cuenta y cómo correr la app.
 **Salida:** servicio puede arrancar sin editar upstream, API reporta capacidades y demuestra lectura autorizada o muestra claramente que falta autenticar.
 
 ### Fase 1 — Datos y sincronización
-- [ ] Modelos SQL, migraciones y normalización.
-- [ ] Jobs persistentes de sincronización histórica/incremental.
+- [x] Modelos SQL, migraciones y normalización básica de actividades.
+- [x] Jobs persistentes de sincronización histórica/incremental.
 - [ ] Paginación, checkpoints, UPSERT, rate limits y errores.
-- [ ] API de actividades, recuperación básica y estado sync.
+- [x] API de actividades, recuperación básica y estado sync.
 - [ ] Fixtures y pruebas de reinicio, datos ausentes y duplicados.
 **Salida:** historial visible y durable; repetir una sync no multiplica registros; reiniciar reanuda.
 

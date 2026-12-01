@@ -42,3 +42,22 @@ def test_pagination_rejects_invalid_values(tmp_path):
     client, _ = demo_client(tmp_path)
     assert client.get("/api/activities?offset=-1").status_code == 422
     assert client.get("/api/activities?limit=101").status_code == 422
+
+
+def test_filters_and_cached_detail(tmp_path):
+    client, sync = demo_client(tmp_path)
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    all_activities = client.get("/api/activities").json()["activities"]
+    selected = all_activities[0]
+    response = client.get("/api/activities", params={"sport": selected["type"], "search": selected["name"]})
+    assert response.status_code == 200
+    assert any(row["id"] == selected["id"] for row in response.json()["activities"])
+    assert client.get("/api/activities", params={"search": "unlikely search"}).json()["total"] == 0
+    assert client.get("/api/activities", params={"from_date": "2027-01-01"}).json()["total"] == 0
+    assert client.get("/api/activities", params={"from_date": "2026-12-01", "to_date": "2026-01-01"}).status_code == 422
+
+    detail = client.get(f"/api/activities/{selected['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["activity"]["id"] == selected["id"]
+    assert "metrics" in detail.json()["activity"]
+    assert client.get("/api/activities/not-found").status_code == 404

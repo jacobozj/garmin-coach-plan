@@ -6,6 +6,8 @@ import os
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
+from datetime import date
+
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
@@ -17,6 +19,15 @@ from .garmin.mcp_client import LocalMcpGarminGateway
 from .persistence.database import make_session_factory
 from .persistence.models import Activity, SyncJob
 from .sync import SyncService, job_dict
+
+
+def activity_dict(row: Activity) -> dict:
+    return {
+        "id": row.external_id, "name": row.name, "type": row.sport,
+        "start_utc": row.start_utc.isoformat() if row.start_utc else None,
+        "local_date": row.local_date.isoformat() if row.local_date else None,
+        "duration_seconds": row.duration_s, "distance_meters": row.distance_m,
+    }
 
 
 def create_app(
@@ -97,26 +108,54 @@ def create_app(
     def activities(
         offset: int = Query(default=0, ge=0),
         limit: int = Query(default=20, ge=1, le=100),
+        sport: str | None = Query(default=None, max_length=100),
+        search: str | None = Query(default=None, max_length=100),
+        from_date: date | None = None,
+        to_date: date | None = None,
     ) -> dict:
+        if from_date and to_date and from_date > to_date:
+            raise HTTPException(status_code=422, detail="La fecha inicial supera la fecha final")
         with sessions() as db:
-            total = db.scalar(select(func.count()).select_from(Activity).where(Activity.account_id == account_id)) or 0
+            filters = [Activity.account_id == account_id]
+            if sport:
+                filters.append(Activity.sport == sport)
+            if search:
+                filters.append(Activity.name.contains(search, autoescape=True))
+            if from_date:
+                filters.append(Activity.local_date >= from_date)
+            if to_date:
+                filters.append(Activity.local_date <= to_date)
+            total = db.scalar(select(func.count()).select_from(Activity).where(*filters)) or 0
             rows = db.scalars(
-                select(Activity).where(Activity.account_id == account_id).order_by(Activity.start_utc.desc(), Activity.id.desc())
+                select(Activity).where(*filters).order_by(Activity.start_utc.desc(), Activity.id.desc())
                 .offset(offset).limit(limit)
             ).all()
             return {
                 "mode": mode, "source": "synthetic" if mode == "demo" else "garmin",
                 "total": total, "offset": offset, "limit": limit,
-                "activities": [
-                    {
-                        "id": row.external_id, "name": row.name, "type": row.sport,
-                        "start_utc": row.start_utc.isoformat() if row.start_utc else None,
-                        "local_date": row.local_date.isoformat() if row.local_date else None,
-                        "duration_seconds": row.duration_s, "distance_meters": row.distance_m,
-                    }
-                    for row in rows
-                ],
+                "activities": [activity_dict(row) for row in rows],
             }
+
+    @app.get("/api/activities/{activity_id}")
+    def activity_detail(activity_id: str) -> dict:
+        with sessions() as db:
+            row = db.scalar(select(Activity).where(
+                Activity.account_id == account_id, Activity.external_id == activity_id,
+            ))
+            if row is None:
+                raise HTTPException(status_code=404, detail="Actividad no encontrada")
+            source = row.source_json or {}
+            detail = activity_dict(row)
+            detail["metrics"] = {
+                key: value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+                for key, value in {
+                    "moving_duration_seconds": source.get("moving_duration_seconds"),
+                    "avg_hr_bpm": source.get("avg_hr_bpm"),
+                    "max_hr_bpm": source.get("max_hr_bpm"),
+                    "calories": source.get("calories"),
+                }.items()
+            }
+            return {"mode": mode, "activity": detail}
 
     @app.post("/api/sync", status_code=202)
     async def start_sync() -> dict:

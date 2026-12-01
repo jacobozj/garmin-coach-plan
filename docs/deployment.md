@@ -5,7 +5,7 @@
 ```text
 Navegador local → Next.js (localhost:3000) → FastAPI (127.0.0.1:8000)
                                                 └─ SDK MCP → garmin_mcp (stdio) → Garmin Connect
-SQLite local: data/garmin_coach.db
+SQLite local: data/garmin_demo.db o data/garmin_real.db
 Tokens privados: AppData/Local/GarminCoach/tokens
 ```
 
