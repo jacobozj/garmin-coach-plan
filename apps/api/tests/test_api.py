@@ -148,3 +148,18 @@ def test_history_sync_endpoint_uses_full_scan_and_rejects_mode_conflict(tmp_path
     conflict_client, conflict_sync = demo_client(tmp_path / "conflict")
     conflict_sync.create_or_resume(full_history=True)
     assert conflict_client.post("/api/sync").status_code == 409
+
+
+def test_older_recovery_endpoint_uses_explicit_floor_and_reports_completion(tmp_path):
+    client, sync = demo_client(tmp_path)
+    recovery = RecoverySyncService(sync.sessions, sync.gateway, "demo")
+    asyncio.run(recovery.run_job(recovery.create_or_resume(date(2026, 11, 23), date(2026, 11, 25))))
+
+    complete = client.post("/api/recovery/sync/older", params={"earliest_date": "2026-11-23"})
+    assert complete.status_code == 200
+    assert complete.json() == {"id": None, "status": "complete"}
+
+    older = client.post("/api/recovery/sync/older", params={"earliest_date": "2026-01-01"})
+    assert older.status_code == 202
+    assert older.json()["end_date"] == "2026-11-22"
+    assert (date.fromisoformat(older.json()["end_date"]) - date.fromisoformat(older.json()["start_date"])).days == 89

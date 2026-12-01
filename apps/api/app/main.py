@@ -233,6 +233,26 @@ def create_app(
         with sessions() as db:
             return recovery_job_dict(db.get(RecoverySyncJob, job_id))
 
+    @app.post("/api/recovery/sync/older", status_code=202)
+    async def start_older_recovery_sync(earliest_date: date | None = None):
+        with sessions() as db:
+            floor = earliest_date or db.scalar(select(func.min(Activity.local_date)).where(
+                Activity.account_id == account_id,
+            ))
+        if floor is None:
+            raise HTTPException(status_code=409, detail="Sincroniza actividades con fecha o indica earliest_date")
+        if floor > datetime.now(sync.zone).date():
+            raise HTTPException(status_code=422, detail="La fecha inicial no puede ser futura")
+        try:
+            job_id = recovery_sync.create_older_window(floor)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if job_id is None:
+            return JSONResponse(status_code=200, content={"id": None, "status": "complete"})
+        launch_recovery(job_id)
+        with sessions() as db:
+            return recovery_job_dict(db.get(RecoverySyncJob, job_id))
+
     @app.get("/api/recovery/sync/{job_id}")
     def recovery_sync_status(job_id: str) -> dict:
         with sessions() as db:
