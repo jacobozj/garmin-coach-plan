@@ -76,6 +76,56 @@ class RecoverySyncService:
             db.add(job)
             return job.id
 
+    def create_older_window(self, earliest_date: date) -> str | None:
+        """Queue the next unvisited historical window above a caller-chosen floor."""
+        with self.sessions.begin() as db:
+            completed = db.scalars(select(RecoverySyncJob).where(
+                RecoverySyncJob.account_id == self.account_id,
+                RecoverySyncJob.status == "succeeded",
+            ).order_by(RecoverySyncJob.end_date.desc(), RecoverySyncJob.start_date.asc())).all()
+            if not completed:
+                raise ValueError("Completa primero la sincronización inicial de recuperación")
+
+            coverage_start = completed[0].start_date
+            older_segment = None
+            for job in completed[1:]:
+                if coverage_start <= earliest_date:
+                    return None
+                if job.end_date >= coverage_start - timedelta(days=1):
+                    coverage_start = min(coverage_start, job.start_date)
+                else:
+                    older_segment = job
+                    break
+            if coverage_start <= earliest_date:
+                return None
+
+            end_date = coverage_start - timedelta(days=1)
+            start_date = max(earliest_date, end_date - timedelta(days=MAX_SYNC_RANGE_DAYS - 1))
+            if older_segment is not None:
+                start_date = max(start_date, older_segment.end_date + timedelta(days=1))
+
+            unfinished = db.scalar(select(RecoverySyncJob).where(
+                RecoverySyncJob.account_id == self.account_id,
+                RecoverySyncJob.status.in_((*ACTIVE_STATES, "partial", "needs_auth")),
+            ).order_by(RecoverySyncJob.created_at.desc()))
+            if unfinished is not None:
+                if unfinished.start_date != start_date or unfinished.end_date != end_date:
+                    raise ValueError("Termina la sincronización de recuperación pendiente antes de otro tramo")
+                if unfinished.status in ("partial", "needs_auth"):
+                    unfinished.status = "queued"
+                    unfinished.last_error = None
+                    unfinished.updated_at = utc_now()
+                return unfinished.id
+
+            now = utc_now()
+            job = RecoverySyncJob(
+                id=str(uuid4()), account_id=self.account_id, status="queued",
+                start_date=start_date, end_date=end_date, next_date=start_date,
+                processed_days=0, last_error=None, created_at=now, updated_at=now,
+            )
+            db.add(job)
+            return job.id
+
     def recover_interrupted(self) -> list[str]:
         with self.sessions.begin() as db:
             jobs = db.scalars(select(RecoverySyncJob).where(

@@ -10,12 +10,25 @@ from apps.api.app.garmin.gateway import GarminUnavailable
 from apps.api.app.persistence.database import make_session_factory
 from apps.api.app.persistence.models import Base, DailyMetric, RecoverySyncJob
 from apps.api.app.recovery_sync import RecoverySyncService, recovery_job_dict, sleep_metrics
+from apps.api.app.sync import utc_now
 
 
 def sessions_for(tmp_path, name="recovery.db"):
     sessions = make_session_factory(f"sqlite:///{tmp_path / name}")
     Base.metadata.create_all(sessions.kw["bind"])
     return sessions
+
+
+def completed_window(sessions, start, end, account_id="demo"):
+    now = utc_now()
+    with sessions.begin() as db:
+        db.add(RecoverySyncJob(
+            id=f"completed-{start.isoformat()}", account_id=account_id,
+            status="succeeded", start_date=start, end_date=end,
+            next_date=end + timedelta(days=1),
+            processed_days=(end - start).days + 1, last_error=None,
+            created_at=now, updated_at=now,
+        ))
 
 
 def test_missing_and_invalid_sleep_fields_do_not_become_zero():
@@ -158,3 +171,60 @@ def test_daily_recovery_migration_preserves_existing_activity_jobs(monkeypatch, 
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(RecoverySyncJob)) == 0
         assert db.scalar(select(func.count()).select_from(DailyMetric)) == 0
+
+
+def test_older_window_requires_finished_initial_sync_and_stops_at_floor(tmp_path):
+    sessions = sessions_for(tmp_path, "older_floor.db")
+    sync = RecoverySyncService(sessions, object(), "demo")
+    with pytest.raises(ValueError, match="inicial"):
+        sync.create_older_window(date(2026, 1, 1))
+    sync.create_or_resume(date(2026, 9, 1), date(2026, 11, 29))
+    with pytest.raises(ValueError, match="inicial"):
+        sync.create_older_window(date(2026, 1, 1))
+
+    with sessions.begin() as db:
+        db.scalar(select(RecoverySyncJob)).status = "succeeded"
+    assert sync.create_older_window(date(2026, 9, 1)) is None
+
+
+def test_older_window_is_bounded_and_resumes_partial_checkpoint(tmp_path):
+    sessions = sessions_for(tmp_path, "older_resume.db")
+    completed_window(sessions, date(2026, 9, 1), date(2026, 11, 29))
+    sync = RecoverySyncService(sessions, object(), "demo")
+    job_id = sync.create_older_window(date(2026, 6, 1))
+    with sessions() as db:
+        job = db.get(RecoverySyncJob, job_id)
+        assert (job.start_date, job.end_date) == (date(2026, 6, 3), date(2026, 8, 31))
+    assert sync.create_older_window(date(2026, 6, 1)) == job_id
+
+    with sessions.begin() as db:
+        job = db.get(RecoverySyncJob, job_id)
+        job.status = "partial"
+        job.next_date = date(2026, 7, 1)
+        job.processed_days = 28
+        job.last_error = "interrumpida"
+    restarted = RecoverySyncService(sessions, object(), "demo")
+    assert restarted.create_older_window(date(2026, 6, 1)) == job_id
+    with sessions() as db:
+        job = db.get(RecoverySyncJob, job_id)
+        assert (job.status, job.next_date, job.processed_days, job.last_error) == (
+            "queued", date(2026, 7, 1), 28, None,
+        )
+
+
+def test_older_window_fills_gap_before_disjoint_completed_range(tmp_path):
+    sessions = sessions_for(tmp_path, "older_gap.db")
+    completed_window(sessions, date(2026, 9, 1), date(2026, 11, 29))
+    completed_window(sessions, date(2026, 5, 1), date(2026, 5, 31))
+    sync = RecoverySyncService(sessions, object(), "demo")
+    job_id = sync.create_older_window(date(2026, 1, 1))
+    with sessions() as db:
+        job = db.get(RecoverySyncJob, job_id)
+        assert (job.start_date, job.end_date) == (date(2026, 6, 3), date(2026, 8, 31))
+    with sessions.begin() as db:
+        job = db.get(RecoverySyncJob, job_id)
+        job.status = "succeeded"
+    next_id = sync.create_older_window(date(2026, 1, 1))
+    with sessions() as db:
+        job = db.get(RecoverySyncJob, next_id)
+        assert (job.start_date, job.end_date) == (date(2026, 6, 1), date(2026, 6, 2))
