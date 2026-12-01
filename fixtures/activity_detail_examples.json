@@ -1,0 +1,53 @@
+{
+  "synthetic": true,
+  "upstream_sha": "a2ca5fcac34524b83814fe2fcf3d479f8a75983f",
+  "text_outcomes": {
+    "missing": "No activity found with ID 910003",
+    "failure": "Error retrieving activity: synthetic connection failure"
+  },
+  "cases": [
+    {
+      "label": "cycling_with_sensors",
+      "payload": {
+        "id": 910001,
+        "name": "Ruta sintética",
+        "description": "Ejemplo sin ubicación real",
+        "type": "cycling",
+        "event_type": "training",
+        "start_time_local": "2026-11-25 07:00:00",
+        "start_time_gmt": "2026-11-25 12:00:00",
+        "duration_seconds": 6200.0,
+        "moving_duration_seconds": 5900.0,
+        "elapsed_duration_seconds": 6450.0,
+        "distance_meters": 42000.0,
+        "avg_speed_mps": 7.12,
+        "max_speed_mps": 14.2,
+        "avg_hr_bpm": 142,
+        "max_hr_bpm": 178,
+        "calories": 960,
+        "avg_cadence": 78,
+        "avg_power_watts": 168,
+        "max_power_watts": 390,
+        "normalized_power_watts": 185,
+        "training_effect": 3.2,
+        "anaerobic_training_effect": 1.1,
+        "training_load": 118,
+        "elevation_gain_meters": 540.0,
+        "elevation_loss_meters": 535.0,
+        "lap_count": 3,
+        "has_splits": true,
+        "device_manufacturer": "Ejemplo"
+      }
+    },
+    {
+      "label": "strength_without_sensors",
+      "payload": {
+        "id": 910002,
+        "name": "Fuerza sintética",
+        "type": "strength_training",
+        "start_time_local": "2026-11-26 18:00:00",
+        "duration_seconds": 2700.0
+      }
+    }
+  ]
+}
