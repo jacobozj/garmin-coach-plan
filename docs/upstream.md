@@ -58,6 +58,8 @@ El resultado curado no contiene ruta, coordenadas, vueltas ni series temporales.
 
 El código copia valores de Garmin sin conversión ni comprobación de escala. Los sufijos de unidad describen el contrato publicado por upstream, pero aún no validan cada valor frente a una actividad real.
 
+Las herramientas adicionales para vueltas, series y recorrido, junto con sus límites de paginación y privacidad, están auditadas en [activity-series-contract.md](activity-series-contract.md). Aún no forman parte de la allowlist ni de la API de esta aplicación.
+
 `get_activities` en este SHA devuelve algunos fallos como texto (`Error retrieving activities: ...`) aunque MCP marque `isError=false`. El adaptador clasifica mensajes de autenticación, límite de solicitudes y fallos transitorios sin devolver el texto original a la API. Este contrato no incluye `Retry-After` estructurado; la sincronización usa esperas locales para reintentar y conserva el checkpoint si los intentos se agotan.
 
 ## Actualización
