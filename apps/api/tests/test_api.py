@@ -38,7 +38,7 @@ def test_demo_capabilities_do_not_claim_real_schemas(tmp_path):
     response = client.get("/api/capabilities")
     assert response.status_code == 200
     assert response.json()["mode"] == "demo"
-    assert [tool["name"] for tool in response.json()["tools"]] == ["get_activities"]
+    assert [tool["name"] for tool in response.json()["tools"]] == ["get_activities", "get_sleep_summary"]
 
 
 def test_pagination_rejects_invalid_values(tmp_path):

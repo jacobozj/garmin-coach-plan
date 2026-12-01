@@ -6,6 +6,7 @@ import logging
 import os
 import sys
 from contextlib import AsyncExitStack
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,7 @@ from .gateway import Capability, GarminUnavailable, classify
 logger = logging.getLogger(__name__)
 
 
-READ_ALLOWLIST = "get_activities,get_activity,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones"
+READ_ALLOWLIST = "get_activities,get_activity,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
 
 
 def _read_error(message: str) -> GarminUnavailable:
@@ -119,4 +120,24 @@ class LocalMcpGarminGateway:
             raise GarminUnavailable("Respuesta de actividades no estructurada") from exc
         if not isinstance(payload, dict) or not isinstance(payload.get("activities"), list):
             raise GarminUnavailable("Respuesta de actividades sin lista válida")
+        return payload
+
+    async def get_sleep_summary(self, day: date) -> dict[str, Any] | None:
+        requested = day.isoformat()
+        result = await self._request("call_tool", "get_sleep_summary", {"date": requested})
+        blocks = [block.text for block in result.content if block.type == "text"]
+        if result.isError:
+            raise _read_error(" ".join(blocks))
+        if len(blocks) != 1:
+            raise GarminUnavailable("Respuesta de sueño inesperada")
+        if blocks[0] == f"No sleep summary found for {requested}":
+            return None
+        if blocks[0].startswith("Error retrieving sleep summary:"):
+            raise _read_error(blocks[0])
+        try:
+            payload = json.loads(blocks[0])
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Respuesta de sueño no estructurada") from exc
+        if not isinstance(payload, dict):
+            raise GarminUnavailable("Respuesta de sueño inválida")
         return payload
