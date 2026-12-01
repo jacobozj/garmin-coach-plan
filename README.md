@@ -70,7 +70,13 @@ Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/recovery/sync?start_da
 Invoke-RestMethod 'http://127.0.0.1:8000/api/recovery?start_date=2026-11-23&end_date=2026-11-25'
 ```
 
-Cada job de sincronización de recuperación admite hasta 90 días y conserva un checkpoint por fecha; la consulta `GET /api/recovery` admite hasta 31 días. Se comprobó una lectura real de una noche sin registrar sus valores. No se ha verificado la cobertura histórica de sueño ni automatizado la exploración anterior a los primeros 90 días: se puede solicitar por tramos explícitos con `POST /api/recovery/sync`. La migración `0004` crea `daily_metrics` y `recovery_sync_jobs` al arrancar la API; revertirla con `python -m alembic downgrade 0003` elimina ambas tablas y sus datos, así que conserva una copia privada de la base antes de actualizar o revertir.
+Cada job de sincronización de recuperación admite hasta 90 días y conserva un checkpoint por fecha; la consulta `GET /api/recovery` admite hasta 31 días. Se comprobó una lectura real de una noche sin registrar sus valores. El botón «Ampliar historial de sueño» carga un tramo anterior de hasta 90 días por pulsación, hasta la fecha de la actividad más antigua guardada. Rellena huecos entre tramos completados y reanuda uno interrumpido. Para usar una fecha anterior a las actividades, indica el límite explícitamente:
+
+```powershell
+Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/recovery/sync/older?earliest_date=2020-01-01'
+```
+
+La cobertura histórica real de sueño aún depende de los datos que devuelva Garmin; una noche vacía no demuestra que no existan noches anteriores. La migración `0004` crea `daily_metrics` y `recovery_sync_jobs` al arrancar la API; revertirla con `python -m alembic downgrade 0003` elimina ambas tablas y sus datos, así que conserva una copia privada de la base antes de actualizar o revertir.
 
 ## Verificaciones
 
