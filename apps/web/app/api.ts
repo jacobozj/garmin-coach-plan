@@ -30,6 +30,8 @@ export type ActivityDetail = {
 
 export type SyncJob = {
   id: string;
+  full_history: boolean;
+  recovery_job_id?: string;
   status: string;
   page_count: number;
   processed_count: number;
@@ -37,10 +39,40 @@ export type SyncJob = {
   last_error: string | null;
 };
 
+export type RecoveryJob = {
+  id: string;
+  status: string;
+  processed_days: number;
+  start_date: string;
+  end_date: string;
+  last_error: string | null;
+};
+
+export type RecoveryDay = {
+  date: string;
+  metrics: Record<string, { value: number; unit: string; source: "synthetic" | "garmin" }>;
+};
+
+export type RecoveryPage = {
+  mode: "demo" | "real";
+  start_date: string;
+  end_date: string;
+  days_with_data: number;
+  days: RecoveryDay[];
+};
+
 export type ConnectionStatus = {
   mode: "demo" | "real";
   mcp_ready: boolean;
+  mcp_connecting: boolean;
   garmin_tokens_present: boolean;
+};
+
+export type CacheStatus = {
+  mode: "demo" | "real";
+  timezone: string;
+  activities_last_success: string | null;
+  recovery_last_success: string | null;
 };
 
 const base = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";

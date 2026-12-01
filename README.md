@@ -52,9 +52,37 @@ Abrir **http://localhost:3000** y pulsar «Sincronizar actividades». Aparecerá
 
 Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y reiniciar la API. El SDK solo registra herramientas de lectura en esta etapa. No se envían workouts ni se modifican datos de Garmin.
 
-El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden no aparecer en una sincronización incremental; todavía no hay un botón para forzar una nueva lectura histórica completa.
+Al reiniciar la API, las actividades y métricas ya guardadas en SQLite quedan disponibles mientras Garmin MCP se conecta en segundo plano. La web indica «conectando» durante ese arranque. Los jobs interrumpidos esperan a que termine el intento de conexión antes de reanudarse; si falla, la caché sigue siendo consultable y el estado de conexión muestra que MCP no está disponible.
+La pantalla muestra la última sincronización completada de actividades y sueño en la zona horaria configurada. Si aún no terminó ninguna, lo indica sin inventar una fecha. `GET /api/cache-status` obtiene esas fechas desde SQLite y no consulta Garmin.
+El panel de recuperación incluye una tendencia de duración de 28 días. Los días sin duración quedan vacíos; la media usa solo las noches con duración registrada y muestra cuántas fueron.
 
-Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica la migración `0003`, que añade a cada job la fecha más antigua alcanzada. Antes de actualizar una base con datos reales, detén la API y haz una copia privada de `data/garmin_real.db` fuera del repositorio. Si necesitas volver al esquema anterior, con la API detenida ejecuta `.\.venv\Scripts\python -m alembic downgrade 0002`; se pierde solo ese campo de progreso, no las actividades ni los checkpoints de paginación.
+El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden requerir una revisión histórica explícita.
+El botón «Revisar todo el historial de actividades» vuelve a recorrer todas las páginas disponibles desde el inicio, actualiza actividades existentes sin duplicarlas y reanuda desde el último checkpoint si la lectura se interrumpe. Si hay una sincronización pendiente de otro tipo, la API responde `409` hasta terminarla o reanudarla.
+
+```powershell
+Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/sync/history'
+```
+
+Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica las migraciones pendientes. La migración `0003` añade a cada job la fecha más antigua alcanzada y `0005` registra si una revisión es histórica. Antes de actualizar una base con datos reales, detén la API y haz una copia privada de `data/garmin_real.db` fuera del repositorio. Con la API detenida, `python -m alembic downgrade 0004` revierte solo `0005` y pierde el modo de los jobs existentes; `downgrade 0002` elimina además el campo de progreso y las tablas de recuperación de `0004`.
+
+## Recuperación diaria inicial
+
+La primera pulsación de «Sincronizar actividades» revisa también los últimos 90 días de sueño. Las siguientes sincronizaciones retoman desde la última ventana completada, con siete días de solapamiento; una ventana interrumpida se reanuda antes de iniciar otra. Se guardan únicamente duración (segundos), puntuación y frecuencia cardíaca en reposo cuando el resumen de Garmin las incluye. Un día sin medición queda vacío; no equivale a cero. La web muestra el progreso y un panel de los últimos siete días con su cobertura; lee la caché de SQLite, sin llamar a Garmin al cargar la página. Para probar un rango sintético en modo demo:
+
+```powershell
+Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/recovery/sync?start_date=2026-11-23&end_date=2026-11-25'
+Invoke-RestMethod 'http://127.0.0.1:8000/api/recovery?start_date=2026-11-23&end_date=2026-11-25'
+```
+
+Cada job de sincronización de recuperación admite hasta 90 días y conserva un checkpoint por fecha; la consulta `GET /api/recovery` admite hasta 31 días. Se comprobó una lectura real de una noche sin registrar sus valores. El botón «Ampliar historial de sueño» carga un tramo anterior de hasta 90 días por pulsación, hasta la fecha de la actividad más antigua guardada. Rellena huecos entre tramos completados y reanuda uno interrumpido. Para usar una fecha anterior a las actividades, indica el límite explícitamente:
+
+`GET /api/recovery/recent?days=7` devuelve el período reciente según `APP_TIMEZONE` y marca los días sin medición; admite de 1 a 31 días. El panel presenta valores faltantes como guiones y distingue el modo demo de Garmin.
+
+```powershell
+Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/recovery/sync/older?earliest_date=2020-01-01'
+```
+
+La cobertura histórica real de sueño aún depende de los datos que devuelva Garmin; una noche vacía no demuestra que no existan noches anteriores. La migración `0004` crea `daily_metrics` y `recovery_sync_jobs` al arrancar la API; revertirla con `python -m alembic downgrade 0003` elimina ambas tablas y sus datos, así que conserva una copia privada de la base antes de actualizar o revertir.
 
 ## Verificaciones
 

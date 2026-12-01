@@ -45,6 +45,7 @@ def test_sync_date_migration_preserves_existing_jobs(monkeypatch, tmp_path):
     with sessions() as db:
         job = db.get(SyncJob, "old-job")
         assert job.next_start == 2
+        assert job.full_history is False
         assert job_dict(job)["oldest_date_reached"] is None
 
 
@@ -170,6 +171,78 @@ def test_incremental_date_overlap_finds_late_activity_after_known_first_page(tmp
     with sessions() as db:
         assert db.scalar(select(func.count()).select_from(Activity)) == 6
         assert db.scalar(select(Activity).where(Activity.external_id == "6")).local_date.isoformat() == "2026-11-10"
+
+
+def test_explicit_full_history_resumes_and_refreshes_old_activity(tmp_path, monkeypatch):
+    class HistoryGateway:
+        def __init__(self):
+            self.calls = []
+            self.fail_at = None
+            self.old_name = "Anterior"
+
+        async def list_activities(self, start, limit):
+            self.calls.append(start)
+            if start == self.fail_at:
+                raise GarminUnavailable("Garmin temporalmente no disponible")
+            dates = ["2026-11-30", "2026-11-20", "2026-10-15", "2026-10-01", "2026-09-01"]
+            items = [
+                {"id": index + 1, "name": self.old_name if index == 4 else f"Actividad {index + 1}",
+                 "start_time": f"{dates[index]} 07:00:00"}
+                for index in range(start, min(start + limit, len(dates)))
+            ]
+            next_start = start + limit if start + limit < len(dates) else None
+            return {"activities": items, "has_more": next_start is not None, "next_start": next_start}
+
+    async def no_sleep(_delay):
+        pass
+
+    monkeypatch.setattr("apps.api.app.sync.asyncio.sleep", no_sleep)
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'full_history.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = HistoryGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota")
+
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    assert gateway.calls == [0, 2, 4]
+    gateway.old_name = "Anterior corregida"
+    gateway.calls.clear()
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+    assert gateway.calls == [0, 2]
+    with sessions() as db:
+        assert db.scalar(select(Activity.name).where(Activity.external_id == "5")) == "Anterior"
+
+    gateway.calls.clear()
+    gateway.fail_at = 4
+    full_id = sync.create_or_resume(full_history=True)
+    asyncio.run(sync.run_job(full_id, page_size=2))
+    assert gateway.calls == [0, 2, 4, 4, 4]
+    with sessions() as db:
+        job = db.get(SyncJob, full_id)
+        assert (job.status, job.next_start, job.full_history) == ("partial", 4, True)
+        assert db.scalar(select(func.count()).select_from(Activity)) == 5
+    with pytest.raises(ValueError, match="pendiente"):
+        sync.create_or_resume()
+
+    gateway.fail_at = None
+    gateway.calls.clear()
+    restarted = SyncService(sessions, gateway, "America/Bogota")
+    assert restarted.create_or_resume(full_history=True) == full_id
+    asyncio.run(restarted.run_job(full_id, page_size=2))
+    assert gateway.calls == [4]
+    with sessions() as db:
+        assert db.get(SyncJob, full_id).status == "succeeded"
+        assert db.scalar(select(Activity.name).where(Activity.external_id == "5")) == "Anterior corregida"
+        assert db.scalar(select(func.count()).select_from(Activity)) == 5
+
+
+def test_active_job_rejects_different_sync_mode(tmp_path):
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'mode_conflict.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    sync = SyncService(sessions, PagedGateway(), "America/Bogota")
+    job_id = sync.create_or_resume(full_history=True)
+    assert sync.create_or_resume(full_history=True) == job_id
+    with pytest.raises(ValueError, match="otro tipo"):
+        sync.create_or_resume()
 
 
 def test_oldest_date_keeps_dated_coverage_when_page_has_missing_dates(tmp_path):

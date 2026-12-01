@@ -6,7 +6,7 @@ import os
 from contextlib import asynccontextmanager
 from dataclasses import asdict
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -17,7 +17,8 @@ from .garmin.demo import DemoGarminGateway
 from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .persistence.database import make_session_factory
-from .persistence.models import Activity, SyncJob
+from .persistence.models import Activity, DailyMetric, RecoverySyncJob, SyncJob
+from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
 from .sync import SyncService, job_dict
 
 
@@ -57,29 +58,56 @@ def create_app(
     sessions = sessions or make_session_factory()
     account_id = "demo" if mode == "demo" else "primary"
     sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
+    recovery_sync = RecoverySyncService(sessions, gateway, account_id)
     tasks: set[asyncio.Task] = set()
+    mcp_start_task: asyncio.Task | None = None
+
+    async def run_activity_job(job_id: str) -> None:
+        if mcp_start_task is not None:
+            await mcp_start_task
+        await sync.run_job(job_id)
+
+    async def run_recovery_job(job_id: str) -> None:
+        if mcp_start_task is not None:
+            await mcp_start_task
+        await recovery_sync.run_job(job_id)
 
     def launch(job_id: str) -> None:
         if any(not task.done() and task.get_name() == job_id for task in tasks):
             return
-        task = asyncio.create_task(sync.run_job(job_id), name=job_id)
+        task = asyncio.create_task(run_activity_job(job_id), name=job_id)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    def launch_recovery(job_id: str) -> None:
+        if any(not task.done() and task.get_name() == job_id for task in tasks):
+            return
+        task = asyncio.create_task(run_recovery_job(job_id), name=job_id)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
+        nonlocal mcp_start_task
         if isinstance(gateway, LocalMcpGarminGateway):
-            try:
-                await gateway.start()
-            except GarminUnavailable:
-                pass  # Cached activities remain readable; /api/connection explains the state.
+            async def connect_garmin() -> None:
+                try:
+                    await gateway.start()
+                except GarminUnavailable:
+                    pass  # Cached data remains readable; /api/connection explains the state.
+
+            mcp_start_task = asyncio.create_task(connect_garmin(), name="garmin-mcp-startup")
         for job_id in sync.recover_interrupted():
             launch(job_id)
+        for job_id in recovery_sync.recover_interrupted():
+            launch_recovery(job_id)
         yield
         for task in tasks:
             task.cancel()
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        if mcp_start_task is not None:
+            mcp_start_task.cancel()
+        if tasks or mcp_start_task is not None:
+            await asyncio.gather(*tasks, *([mcp_start_task] if mcp_start_task else []), return_exceptions=True)
         if isinstance(gateway, LocalMcpGarminGateway):
             await gateway.close()
 
@@ -106,10 +134,29 @@ def create_app(
         return {"mode": mode, "tools": [asdict(tool) for tool in tools]}
 
     @app.get("/api/connection")
-    def connection() -> dict:
+    async def connection() -> dict:
         if isinstance(gateway, LocalMcpGarminGateway):
-            return {"mode": mode, **gateway.connection_status()}
-        return {"mode": "demo", "mcp_ready": False, "garmin_tokens_present": False}
+            return {
+                "mode": mode,
+                **gateway.connection_status(),
+                "mcp_connecting": mcp_start_task is not None and not mcp_start_task.done(),
+            }
+        return {"mode": "demo", "mcp_ready": False, "mcp_connecting": False, "garmin_tokens_present": False}
+
+    @app.get("/api/cache-status")
+    def cache_status() -> dict:
+        with sessions() as db:
+            activities_last_success = db.scalar(select(func.max(SyncJob.updated_at)).where(
+                SyncJob.account_id == account_id, SyncJob.status == "succeeded",
+            ))
+            recovery_last_success = db.scalar(select(func.max(RecoverySyncJob.updated_at)).where(
+                RecoverySyncJob.account_id == account_id, RecoverySyncJob.status == "succeeded",
+            ))
+        return {
+            "mode": mode, "timezone": sync.zone.key,
+            "activities_last_success": utc_isoformat(activities_last_success),
+            "recovery_last_success": utc_isoformat(recovery_last_success),
+        }
 
     @app.get("/api/activities")
     def activities(
@@ -166,7 +213,40 @@ def create_app(
 
     @app.post("/api/sync", status_code=202)
     async def start_sync() -> dict:
-        job_id = sync.create_or_resume()
+        try:
+            job_id = sync.create_or_resume()
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        launch(job_id)
+        today = datetime.now(sync.zone).date()
+        with sessions() as db:
+            unfinished = db.scalar(select(RecoverySyncJob).where(
+                RecoverySyncJob.account_id == account_id,
+                RecoverySyncJob.status.in_(("partial", "needs_auth")),
+            ).order_by(RecoverySyncJob.created_at.desc()))
+            last_recovery_end = db.scalar(select(RecoverySyncJob.end_date).where(
+                RecoverySyncJob.account_id == account_id,
+                RecoverySyncJob.status == "succeeded",
+            ).order_by(RecoverySyncJob.end_date.desc()).limit(1))
+        if unfinished is not None:
+            recovery_start, recovery_end = unfinished.start_date, unfinished.end_date
+        elif last_recovery_end is not None:
+            recovery_start = min(last_recovery_end - timedelta(days=6), today - timedelta(days=6))
+            recovery_end = min(today, recovery_start + timedelta(days=89))
+        else:
+            recovery_start = today - timedelta(days=89)
+            recovery_end = today
+        recovery_job_id = recovery_sync.create_or_resume(recovery_start, recovery_end)
+        launch_recovery(recovery_job_id)
+        with sessions() as db:
+            return {**job_dict(db.get(SyncJob, job_id)), "recovery_job_id": recovery_job_id}
+
+    @app.post("/api/sync/history", status_code=202)
+    async def start_history_sync() -> dict:
+        try:
+            job_id = sync.create_or_resume(full_history=True)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
         launch(job_id)
         with sessions() as db:
             return job_dict(db.get(SyncJob, job_id))
@@ -178,6 +258,74 @@ def create_app(
             if job is None or job.account_id != account_id:
                 raise HTTPException(status_code=404, detail="Sincronización no encontrada")
             return job_dict(job)
+
+    @app.post("/api/recovery/sync", status_code=202)
+    async def start_recovery_sync(start_date: date, end_date: date) -> dict:
+        try:
+            job_id = recovery_sync.create_or_resume(start_date, end_date)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        launch_recovery(job_id)
+        with sessions() as db:
+            return recovery_job_dict(db.get(RecoverySyncJob, job_id))
+
+    @app.post("/api/recovery/sync/older", status_code=202)
+    async def start_older_recovery_sync(earliest_date: date | None = None):
+        with sessions() as db:
+            floor = earliest_date or db.scalar(select(func.min(Activity.local_date)).where(
+                Activity.account_id == account_id,
+            ))
+        if floor is None:
+            raise HTTPException(status_code=409, detail="Sincroniza actividades con fecha o indica earliest_date")
+        if floor > datetime.now(sync.zone).date():
+            raise HTTPException(status_code=422, detail="La fecha inicial no puede ser futura")
+        try:
+            job_id = recovery_sync.create_older_window(floor)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        if job_id is None:
+            return JSONResponse(status_code=200, content={"id": None, "status": "complete"})
+        launch_recovery(job_id)
+        with sessions() as db:
+            return recovery_job_dict(db.get(RecoverySyncJob, job_id))
+
+    @app.get("/api/recovery/sync/{job_id}")
+    def recovery_sync_status(job_id: str) -> dict:
+        with sessions() as db:
+            job = db.get(RecoverySyncJob, job_id)
+            if job is None or job.account_id != account_id:
+                raise HTTPException(status_code=404, detail="Sincronización no encontrada")
+            return recovery_job_dict(job)
+
+    @app.get("/api/recovery")
+    def recovery(start_date: date, end_date: date) -> dict:
+        if start_date > end_date or (end_date - start_date).days >= MAX_RANGE_DAYS:
+            raise HTTPException(status_code=422, detail="El rango de recuperación debe tener entre 1 y 31 días")
+        with sessions() as db:
+            rows = db.scalars(select(DailyMetric).where(
+                DailyMetric.account_id == account_id,
+                DailyMetric.local_date >= start_date,
+                DailyMetric.local_date <= end_date,
+            ).order_by(DailyMetric.local_date)).all()
+            by_date: dict[str, dict] = {}
+            for row in rows:
+                day = row.local_date.isoformat()
+                by_date.setdefault(day, {})[row.metric_type] = {
+                    "value": row.value, "unit": row.unit, "source": row.source,
+                }
+            days = []
+            for offset in range((end_date - start_date).days + 1):
+                day = (start_date + timedelta(days=offset)).isoformat()
+                days.append({"date": day, "metrics": by_date.get(day, {})})
+            return {
+                "mode": mode, "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+                "days_with_data": sum(bool(day["metrics"]) for day in days), "days": days,
+            }
+
+    @app.get("/api/recovery/recent")
+    def recent_recovery(days: int = Query(default=7, ge=1, le=MAX_RANGE_DAYS)) -> dict:
+        today = datetime.now(sync.zone).date()
+        return recovery(today - timedelta(days=days - 1), today)
 
     return app
 
