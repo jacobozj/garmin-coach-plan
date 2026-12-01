@@ -62,6 +62,9 @@ class LocalMcpGarminGateway:
             read, write = await stack.enter_async_context(stdio_client(params))
             session = await stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
+        except asyncio.CancelledError:
+            await stack.aclose()
+            raise
         except Exception as exc:
             await stack.aclose()
             logger.warning("Garmin MCP startup failed: %s", type(exc).__name__)
