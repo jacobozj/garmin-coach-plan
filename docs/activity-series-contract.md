@@ -13,3 +13,28 @@ Auditoría de código de `Taxuspt/garmin_mcp` en `a2ca5fcac34524b83814fe2fcf3d47
 El FIT original puede diferir de ediciones hechas después en Garmin Connect; upstream advierte que `get_activity_fit_messages` no fusiona esas ediciones. Ninguna de estas herramientas asegura que una actividad tenga GPS, pulso, potencia o FIT disponible. El gateway deberá omitir métricas sin muestras y comprobar identidad, errores de texto, tamaño y continuidad de páginas antes de guardar datos.
 
 `get_activity_splits` se integra con estado y caché propios, límites de tamaño y fixtures sintéticas. Para series y mapa, el siguiente incremento requiere un contrato de `get_activity_fit_messages` con paginación, límites de tamaño, selección estricta de campos y protección de coordenadas; la descarga de archivos permanece deshabilitada.
+
+## Estado de producto y cobertura por disciplina
+
+En la versión actual de la aplicación las series temporales están **no disponibles**. No existe un método de series en `GarminGateway`, `get_activity_fit_messages` y `get_activity_fit_data` no pertenecen a la allowlist y SQLite no tiene una caché de muestras. Las vueltas son agregados por intervalo y no equivalen a una serie temporal. La UI no debe inferir muestras interpolando esos agregados ni prometer una gráfica porque `has_splits` sea verdadero.
+
+| Disciplina | Evidencia en el SHA | Contrato que puede prometer hoy |
+|---|---|---|
+| Ruta | `get_activity_fit_data` tiene un parser curado orientado a ciclismo; el FIT genérico puede aportar registros si el dispositivo los grabó. | Vueltas bajo demanda. Series: no disponibles hasta integrar el FIT de forma acotada. No asumir potencia, cadencia, GPS ni temperatura. |
+| MTB | Comparte el parser de ciclismo, pero el código no garantiza campos distintos o cobertura específica de MTB. | Igual que ruta; pendiente validar con fixtures sintéticas MTB y una lectura autorizada sin conservar datos privados. |
+| Running | Solo existe el parser FIT genérico como contrato neutral; el parser curado no es un contrato de running aunque algunos registros puedan contener pulso, velocidad o potencia. | Vueltas si Garmin las devuelve. Series: no disponibles. No reutilizar análisis ciclistas ni asumir dinámica de carrera. |
+| Fuerza | La descripción de `get_activity_fit_messages` propone inspeccionar `session`, `lap`, `set` y `exercise_title`, pero serializa datos variables de FIT sin esquema de salida estable. | Detalle y vueltas disponibles cuando existan. Series/repeticiones: no disponibles hasta definir un contrato sintético para `set`/`exercise_title`. |
+| Estiramientos | El SHA no ofrece un parser ni una serie específicos; el FIT genérico solo puede inventariar lo que el dispositivo haya escrito. | Detalle escalar cuando exista. Series: no disponibles; mostrar datos ausentes sin convertir duración total en muestras o repeticiones. |
+
+La fuente visible de una futura serie deberá ser **FIT original del dispositivo**. No se debe etiquetar como una vista completa de Garmin Connect porque el propio upstream advierte que las ediciones posteriores pueden no estar en ese archivo. Cobertura significa muestras realmente presentes por campo, no duración de la actividad ni cantidad de vueltas.
+
+## Contrato mínimo antes de habilitar una gráfica
+
+1. Incorporar solo `get_activity_fit_messages` al gateway de lectura; mantener `get_activity_fit_data` fuera del contrato genérico por su orientación ciclista y su respuesta completa sin paginación.
+2. Solicitar exclusivamente `message_types=["record"]`, `include_records=true`, seguir `pagination.next_offset` y rechazar offsets que no avancen, cambios de identidad o más muestras/bytes que el límite local documentado.
+3. Guardar únicamente una allowlist de campos necesaria para las gráficas. Excluir `position_lat`, `position_long` y cualquier coordenada o ruta en este incremento; nunca guardar el mensaje FIT crudo.
+4. Conservar `timestamp`, valor, unidad FIT declarada y fuente. Si falta unidad o el valor no es numérico/finito, omitir esa muestra; no asignar una unidad por el nombre del campo.
+5. Exponer por métrica `status` (`unavailable`, `unloaded`, `loaded`, `empty`), `sample_count`, rango temporal y cobertura. Un fallo queda reintentable y no se convierte en `empty`.
+6. Usar fixtures sintéticas separadas por disciplina para presencia parcial, ausencia de sensores, páginas vacías, paginación repetida y campos de ubicación descartados. Una prueba real futura solo confirma disponibilidad para esa actividad/dispositivo, no cobertura universal.
+
+Hasta cumplir estos puntos, el estado correcto en la API y la UI es `unavailable` con la explicación «El upstream fijado permite leer el FIT original, pero la aplicación todavía no integra series de forma segura». Esta limitación mantiene abierto el criterio de series de la fase 2 y el issue #14.
