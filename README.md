@@ -58,6 +58,15 @@ El panel de recuperación incluye una tendencia de duración de 28 días. Los d�
 
 En el detalle de una actividad, las vueltas se consultan bajo demanda y se guardan separadas del resumen y del detalle escalar. La caché y sus límites están descritos en [docs/activity-splits-cache.md](docs/activity-splits-cache.md).
 
+La PWA y su fallback offline se comprueban con una instancia demo aislada en los puertos 3013/8013. El test usa una SQLite temporal fuera del repositorio y Chrome instalado, y termina ambos procesos al finalizar:
+
+```powershell
+cd apps/web
+npm run test:e2e:pwa
+```
+
+El service worker solo guarda la pantalla offline y el icono público; no persiste HTML de actividades, respuestas de API ni otros datos deportivos en Cache Storage.
+
 El corte de la sincronización incremental supone que Garmin devuelve las actividades de más reciente a más antigua. Cambios en actividades anteriores a la ventana de 30 días pueden requerir una revisión histórica explícita.
 El botón «Revisar todo el historial de actividades» vuelve a recorrer todas las páginas disponibles desde el inicio, actualiza actividades existentes sin duplicarlas y reanuda desde el último checkpoint si la lectura se interrumpe. Si hay una sincronización pendiente de otro tipo, la API responde `409` hasta terminarla o reanudarla.
 
