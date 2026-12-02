@@ -14,12 +14,13 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from .gateway import Capability, GarminUnavailable, classify
+from .activity_power import MAX_PAGE_CHARS
 
 
 logger = logging.getLogger(__name__)
 
 
-READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
+READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_activity_fit_messages,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
 
 
 def _read_error(message: str) -> GarminUnavailable:
@@ -197,4 +198,32 @@ class LocalMcpGarminGateway:
             raise GarminUnavailable("Respuesta de vueltas sin ID válido")
         if str(upstream_id) != normalized_id:
             raise GarminUnavailable("Las vueltas no corresponden a la actividad solicitada")
+        return payload
+
+    async def get_activity_fit_records(self, activity_id: str, offset: int, limit: int) -> dict[str, Any] | None:
+        if not activity_id.isdecimal() or offset < 0 or not 1 <= limit <= 5000:
+            raise GarminUnavailable("Solicitud FIT inválida")
+        result = await self._request("call_tool", "get_activity_fit_messages", {
+            "activity_id": activity_id, "message_types": ["record"], "include_records": True,
+            "message_offset": offset, "message_limit": limit,
+        })
+        blocks = [block.text for block in result.content if block.type == "text"]
+        if result.isError:
+            raise _read_error(" ".join(blocks))
+        if len(blocks) != 1 or len(blocks[0]) > MAX_PAGE_CHARS:
+            raise GarminUnavailable("Respuesta FIT fuera de límites")
+        if blocks[0] == f"No FIT data returned for activity {int(activity_id)}":
+            return None
+        if blocks[0].startswith("Error downloading FIT data for activity"):
+            raise _read_error(blocks[0])
+        if blocks[0].startswith("fitparse library is not installed"):
+            raise GarminUnavailable("El lector FIT no está instalado")
+        try:
+            payload = json.loads(blocks[0])
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Respuesta FIT no estructurada") from exc
+        if not isinstance(payload, dict) or "error" in payload:
+            raise GarminUnavailable("Garmin no pudo analizar el FIT")
+        if str(payload.get("activity_id")) != str(int(activity_id)):
+            raise GarminUnavailable("El FIT no corresponde a la actividad solicitada")
         return payload

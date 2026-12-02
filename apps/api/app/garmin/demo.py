@@ -10,6 +10,7 @@ from .gateway import Capability
 _FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "demo_activities.json"
 _SLEEP_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "demo_sleep.json"
 _SPLITS_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "activity_splits_examples.json"
+_POWER_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "activity_fit_power_examples.json"
 
 
 class DemoGarminGateway:
@@ -38,6 +39,11 @@ class DemoGarminGateway:
                     "type": "object", "properties": {"activity_id": {"type": "string"}},
                     "required": ["activity_id"],
                 },
+            ),
+            Capability(
+                name="get_activity_fit_messages", effect="read",
+                input_schema={"type": "object", "required": ["activity_id"],
+                              "properties": {"activity_id": {"type": "string"}}},
             ),
             Capability(
                 name="get_sleep_summary",
@@ -80,3 +86,30 @@ class DemoGarminGateway:
     async def get_activity_splits(self, activity_id: str) -> dict | None:
         cases = json.loads(_SPLITS_FIXTURE.read_text(encoding="utf-8"))["cases"]
         return cases.get(activity_id)
+
+    async def get_activity_fit_records(self, activity_id: str, offset: int, limit: int) -> dict | None:
+        cases = json.loads(_POWER_FIXTURE.read_text(encoding="utf-8"))["cases"]
+        records = cases.get(activity_id)
+        if records is None:
+            return None
+        selected = records[offset:offset + limit]
+        messages = []
+        for index, record in enumerate(selected, start=offset):
+            messages.append({
+                "message_index": index, "type_index": index, "type": "record",
+                "fields": [
+                    {"name": "timestamp", "value": record["timestamp"]},
+                    {"name": record["name"], "definition_number": record["definition_number"],
+                     "units": record["units"], "value": record["watts"]},
+                    {"name": "position_lat", "value": 4.67, "units": "semicircles"},
+                    {"name": "position_long", "value": -74.1, "units": "semicircles"},
+                ],
+            })
+        pagination = {"total_eligible_count": len(records), "returned_count": len(messages),
+                      "offset": offset, "limit": limit}
+        if offset + len(messages) < len(records):
+            pagination["next_offset"] = offset + len(messages)
+        return {"activity_id": activity_id, "source": "garmin_original_fit",
+                "fit_size_bytes": 512, "record_stream": {"included": True,
+                "total_count": len(records), "returned_count": len(messages)},
+                "pagination": pagination, "messages": messages}

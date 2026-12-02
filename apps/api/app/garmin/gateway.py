@@ -25,12 +25,15 @@ class GarminGateway(Protocol):
 
     async def get_activity_splits(self, activity_id: str) -> dict[str, Any] | None: ...
 
+    async def get_activity_fit_records(self, activity_id: str, offset: int, limit: int) -> dict[str, Any] | None: ...
+
     async def get_sleep_summary(self, day: date) -> dict[str, Any] | None: ...
 
 
 READ_TOOLS = frozenset({
     "get_activities", "get_activity", "get_full_name", "get_user_profile",
     "get_unit_system", "get_heart_rate_zones", "get_sleep_summary", "get_activity_splits",
+    "get_activity_fit_messages",
 })
 
 

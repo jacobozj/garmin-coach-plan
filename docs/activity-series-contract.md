@@ -1,6 +1,6 @@
 # Vueltas, series y recorrido en el SHA fijado
 
-Auditoría de código de `Taxuspt/garmin_mcp` en `a2ca5fcac34524b83814fe2fcf3d479f8a75983f`. El paquete instalado declara ese mismo SHA en `garmin_mcp-0.1.0.dist-info/direct_url.json`. Esta auditoría no llamó a Garmin ni descargó archivos reales. `get_activity_splits` ya está habilitada como lectura bajo demanda; las herramientas FIT y de descarga descritas aquí siguen fuera de la allowlist.
+Auditoría de código de `Taxuspt/garmin_mcp` en `a2ca5fcac34524b83814fe2fcf3d479f8a75983f`. El paquete instalado declara ese mismo SHA en `garmin_mcp-0.1.0.dist-info/direct_url.json`. Esta auditoría no llamó a Garmin ni descargó archivos reales. `get_activity_splits` y `get_activity_fit_messages` están habilitadas como lecturas bajo demanda; la descarga a disco y `get_activity_fit_data` siguen fuera de la allowlist.
 
 | Necesidad | Herramienta upstream y respuesta | Límite confirmado |
 |---|---|---|
@@ -16,12 +16,12 @@ El FIT original puede diferir de ediciones hechas después en Garmin Connect; up
 
 ## Estado de producto y cobertura por disciplina
 
-En la versión actual de la aplicación las series temporales están **no disponibles**. No existe un método de series en `GarminGateway`, `get_activity_fit_messages` y `get_activity_fit_data` no pertenecen a la allowlist y SQLite no tiene una caché de muestras. Las vueltas son agregados por intervalo y no equivalen a una serie temporal. La UI no debe inferir muestras interpolando esos agregados ni prometer una gráfica porque `has_splits` sea verdadero.
+La aplicación integra solo la serie de **potencia FIT para ciclismo** del issue #25. `GarminGateway` expone páginas `record` mediante `get_activity_fit_messages` y SQLite guarda únicamente muestras de potencia identificadas. Otras series temporales siguen no disponibles. Las vueltas son agregados por intervalo y no equivalen a una serie temporal. La UI no infiere muestras interpolando esos agregados ni promete una gráfica porque `has_splits` sea verdadero.
 
 | Disciplina | Evidencia en el SHA | Contrato que puede prometer hoy |
 |---|---|---|
-| Ruta | `get_activity_fit_data` tiene un parser curado orientado a ciclismo; el FIT genérico puede aportar registros si el dispositivo los grabó. | Vueltas bajo demanda. Series: no disponibles hasta integrar el FIT de forma acotada. No asumir potencia, cadencia, GPS ni temperatura. |
-| MTB | Comparte el parser de ciclismo, pero el código no garantiza campos distintos o cobertura específica de MTB. | Igual que ruta; pendiente validar con fixtures sintéticas MTB y una lectura autorizada sin conservar datos privados. |
+| Ruta | `get_activity_fit_data` tiene un parser curado orientado a ciclismo; el FIT genérico puede aportar registros si el dispositivo los grabó. | Vueltas y potencia FIT identificada bajo demanda. Otras series no disponibles. No asumir potencia, cadencia, GPS ni temperatura. |
+| MTB | Comparte el parser de ciclismo, pero el código no garantiza campos distintos o cobertura específica de MTB. | Vueltas y potencia FIT identificada bajo demanda. Otras series no disponibles; falta lectura real autorizada por dispositivo. |
 | Running | Solo existe el parser FIT genérico como contrato neutral; el parser curado no es un contrato de running aunque algunos registros puedan contener pulso, velocidad o potencia. | Vueltas si Garmin las devuelve. Series: no disponibles. No reutilizar análisis ciclistas ni asumir dinámica de carrera. |
 | Fuerza | La descripción de `get_activity_fit_messages` propone inspeccionar `session`, `lap`, `set` y `exercise_title`, pero serializa datos variables de FIT sin esquema de salida estable. | Detalle y vueltas disponibles cuando existan. Series/repeticiones: no disponibles hasta definir un contrato sintético para `set`/`exercise_title`. |
 | Estiramientos | El SHA no ofrece un parser ni una serie específicos; el FIT genérico solo puede inventariar lo que el dispositivo haya escrito. | Detalle escalar cuando exista. Series: no disponibles; mostrar datos ausentes sin convertir duración total en muestras o repeticiones. |
@@ -37,4 +37,4 @@ La fuente visible de una futura serie deberá ser **FIT original del dispositivo
 5. Exponer por métrica `status` (`unavailable`, `unloaded`, `loaded`, `empty`), `sample_count`, rango temporal y cobertura. Un fallo queda reintentable y no se convierte en `empty`.
 6. Usar fixtures sintéticas separadas por disciplina para presencia parcial, ausencia de sensores, páginas vacías, paginación repetida y campos de ubicación descartados. Una prueba real futura solo confirma disponibilidad para esa actividad/dispositivo, no cobertura universal.
 
-Hasta cumplir estos puntos, el estado correcto en la API y la UI es `unavailable` con la explicación «El upstream fijado permite leer el FIT original, pero la aplicación todavía no integra series de forma segura». Esta limitación mantiene abierto el criterio de series de la fase 2 y el issue #14.
+El issue #25 implementa una **primera serie acotada de potencia para ciclismo** conforme a estos límites. Véase [caché de potencia FIT](activity-power-cache.md). Las series de pulso, cadencia, ritmo, elevación, mapa y disciplinas no ciclistas siguen no disponibles; el criterio general de series de la fase 2 y el issue #14 permanecen abiertos.

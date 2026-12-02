@@ -41,6 +41,9 @@ export type ActivityDetail = {
     splits_status: "unloaded" | "loaded" | "empty";
     splits_loaded_at: string | null;
     splits: { activity_id: string | number; lap_count: number; laps: Record<string, unknown>[] } | null;
+    power_status: "unsupported" | "unloaded" | "loaded" | "empty";
+    power_loaded_at: string | null;
+    power_summary: ActivityPowerSummary | null;
     metrics: {
       moving_duration_seconds: number | null;
       avg_hr_bpm: number | null;
@@ -48,6 +51,33 @@ export type ActivityDetail = {
       calories: number | null;
     };
   };
+};
+
+export type ActivityPowerSummary = {
+  source: "FIT original";
+  unit: "W";
+  record_count: number;
+  sample_count: number;
+  coverage_percent: number;
+  first_timestamp: string | null;
+  last_timestamp: string | null;
+  median_interval_seconds: number | null;
+  sample_frequency_hz: number | null;
+  gap_count: number;
+  ambiguous_record_count: number;
+  duplicate_timestamp_count: number;
+  avg_watts: number | null;
+  max_watts: number | null;
+  normalized_watts: number | null;
+};
+
+export type ActivityPower = {
+  mode: "demo" | "real";
+  activity_id: string;
+  status: "unsupported" | "unloaded" | "loaded" | "empty";
+  loaded_at: string | null;
+  summary: ActivityPowerSummary | null;
+  samples: { timestamp: string; watts: number; unit: "watts" | "W"; field_name: string; definition_number: number; source: "fit_standard" | "connect_iq" }[];
 };
 
 export type SyncJob = {
@@ -99,7 +129,7 @@ export type CacheStatus = {
 
 const base = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
 
-export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(path: string, options: RequestInit = {}, timeoutMs = 10000): Promise<T> {
   const token = process.env.INTERNAL_API_TOKEN;
   const response = await fetch(`${base}${path}`, {
     ...options,
@@ -108,7 +138,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
-    signal: AbortSignal.timeout(10000),
+    signal: options.signal ?? AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`API respondió ${response.status}`);
   return (await response.json()) as T;

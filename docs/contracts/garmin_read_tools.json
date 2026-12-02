@@ -45,6 +45,59 @@
       }
     },
     {
+      "name": "get_activity_fit_messages",
+      "input_schema": {
+        "properties": {
+          "activity_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Activity Id"
+          },
+          "message_types": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Message Types"
+          },
+          "include_records": {
+            "default": false,
+            "title": "Include Records",
+            "type": "boolean"
+          },
+          "message_offset": {
+            "default": 0,
+            "title": "Message Offset",
+            "type": "integer"
+          },
+          "message_limit": {
+            "default": 1000,
+            "title": "Message Limit",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activity_id"
+        ],
+        "title": "get_activity_fit_messagesArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "get_activity_splits",
       "input_schema": {
         "properties": {

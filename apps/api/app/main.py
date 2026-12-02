@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .garmin.demo import DemoGarminGateway
 from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
+from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields
 from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .overview import activity_overview
@@ -66,6 +67,35 @@ def create_app(
     mcp_start_task: asyncio.Task | None = None
     detail_sync_lock = asyncio.Lock()
     splits_sync_lock = asyncio.Lock()
+    power_sync_lock = asyncio.Lock()
+    power_fields = configured_fields(os.getenv("GARMIN_CONNECT_IQ_POWER_FIELDS"))
+    if mode == "demo":
+        power_fields += (PowerField("synthetic_ci_power", 42, "watts", "connect_iq"),)
+
+    def cycling(row: Activity) -> bool:
+        return row.sport in {"road_biking", "mountain_biking", "cycling"}
+
+    def power_status(row: Activity) -> str:
+        if not cycling(row):
+            return "unsupported"
+        if row.power_loaded_at is None:
+            return "unloaded"
+        return "loaded" if row.power_json and row.power_json.get("sample_count") else "empty"
+
+    def power_response(activity_id: str) -> dict:
+        with sessions() as db:
+            row = db.scalar(select(Activity).where(
+                Activity.account_id == account_id, Activity.external_id == activity_id,
+            ))
+            if row is None:
+                raise HTTPException(status_code=404, detail="Actividad no encontrada")
+            cached = row.power_json or {}
+            return {
+                "mode": mode, "activity_id": activity_id,
+                "status": power_status(row), "loaded_at": utc_isoformat(row.power_loaded_at),
+                "summary": {key: value for key, value in cached.items() if key != "samples"} if row.power_loaded_at else None,
+                "samples": chart_samples(cached.get("samples", [])) if cached else [],
+            }
 
     async def run_activity_job(job_id: str) -> None:
         if mcp_start_task is not None:
@@ -232,6 +262,12 @@ def create_app(
             )
             detail["splits_loaded_at"] = utc_isoformat(row.splits_loaded_at)
             detail["splits"] = row.splits_json
+            detail["power_status"] = power_status(row)
+            detail["power_loaded_at"] = utc_isoformat(row.power_loaded_at)
+            detail["power_summary"] = (
+                {key: value for key, value in row.power_json.items() if key != "samples"}
+                if row.power_json is not None else None
+            )
             return {"mode": mode, "activity": detail}
 
     @app.post("/api/activities/{activity_id}/detail-sync")
@@ -292,6 +328,51 @@ def create_app(
                     row.splits_json = curated
                     row.splits_loaded_at = datetime.now(timezone.utc)
         return activity_detail(activity_id)
+
+    @app.get("/api/activities/{activity_id}/power")
+    def activity_power(activity_id: str) -> dict:
+        return power_response(activity_id)
+
+    @app.post("/api/activities/{activity_id}/power-sync")
+    async def sync_activity_power(activity_id: str) -> dict:
+        async with power_sync_lock:
+            with sessions() as db:
+                row = db.scalar(select(Activity).where(
+                    Activity.account_id == account_id, Activity.external_id == activity_id,
+                ))
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Actividad no encontrada")
+                if not cycling(row):
+                    raise HTTPException(status_code=409, detail="Serie de potencia disponible solo para ciclismo")
+                if row.power_loaded_at is not None:
+                    return power_response(activity_id)
+            if mcp_start_task is not None:
+                await mcp_start_task
+            try:
+                collector = PowerCollector(activity_id, power_fields)
+                offset = 0
+                while True:
+                    page = await gateway.get_activity_fit_records(activity_id, offset, PAGE_LIMIT)
+                    if page is None:
+                        curated = None
+                        break
+                    next_offset = collector.add_page(page)
+                    if next_offset is None:
+                        curated = collector.result()
+                        break
+                    offset = next_offset
+            except GarminUnavailable as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            with sessions.begin() as db:
+                row = db.scalar(select(Activity).where(
+                    Activity.account_id == account_id, Activity.external_id == activity_id,
+                ))
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Actividad no encontrada")
+                if row.power_loaded_at is None:
+                    row.power_json = curated
+                    row.power_loaded_at = datetime.now(timezone.utc)
+        return power_response(activity_id)
 
     @app.post("/api/sync", status_code=202)
     async def start_sync() -> dict:
