@@ -20,6 +20,6 @@
 
 button,a{touch-action:manipulation}
 .skip-link{position:fixed;z-index:10;top:8px;left:8px;padding:10px 14px;background:#fff;color:var(--ink);border:2px solid var(--orange);border-radius:7px;transform:translateY(-150%)}
-.skip-link:focus{transform:translateY(0)}
+.skip-link:focus-visible{transform:translateY(0)}
 .brand-name:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
 .hero h1,.section-heading h2,.empty-state h3,.detail-heading h1{text-wrap:balance}
