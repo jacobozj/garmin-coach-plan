@@ -100,7 +100,7 @@ export default async function ActivityPage({ params, searchParams }: {
   const groups = detail ? detailMetrics(detail, activity?.type ?? "") : [];
   const description = detail && typeof detail.description === "string" ? detail.description.trim() : "";
 
-  return <main className="shell detail-shell">
+  return <main className="shell detail-shell" id="main-content">
     <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><span className="topbar-tag">Detalle de actividad</span></header>
     <Link className="back-link" href="/#history-title">← Volver a actividades</Link>
     {!activity ? <div className="empty-state"><h1>No se pudo abrir esta actividad</h1><p>Comprueba que la API esté activa y que la actividad siga en tu historial.</p></div> : <>
