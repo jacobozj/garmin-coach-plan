@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { apiFetch, type ActivityPage, type CacheStatus, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
+import { apiFetch, type ActivityOverview, type ActivityPage, type CacheStatus, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
 import { startHistorySync, startOlderRecoverySync, startSync } from "./actions";
+import { OverviewPanel } from "./overview-panel";
 import { RecoveryPanel } from "./recovery-panel";
 import { Refresh } from "./refresh";
 import { sportName, sportNames } from "./sports";
@@ -39,7 +40,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     query.set("offset", String(newOffset));
     return `/?${query.toString()}#history-title`;
   };
-  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, recoveryTrendResult, connectionResult, cacheStatusResult] = await Promise.allSettled([
+  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, recoveryTrendResult, connectionResult, cacheStatusResult, overviewResult] = await Promise.allSettled([
     invalidRange ? Promise.resolve(null) : apiFetch<ActivityPage>(`/api/activities?${filters.toString()}`),
     params.sync ? apiFetch<SyncJob>(`/api/sync/${encodeURIComponent(params.sync)}`) : Promise.resolve(null),
     params.recovery ? apiFetch<RecoveryJob>(`/api/recovery/sync/${encodeURIComponent(params.recovery)}`) : Promise.resolve(null),
@@ -47,6 +48,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     apiFetch<RecoveryPage>("/api/recovery/recent?days=28"),
     apiFetch<ConnectionStatus>("/api/connection"),
     apiFetch<CacheStatus>("/api/cache-status"),
+    apiFetch<ActivityOverview>("/api/overview?days=28"),
   ]);
   const page = pageResult.status === "fulfilled" ? pageResult.value : null;
   const job = jobResult.status === "fulfilled" ? jobResult.value : null;
@@ -55,6 +57,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
   const recoveryTrend = recoveryTrendResult.status === "fulfilled" ? recoveryTrendResult.value : null;
   const connection = connectionResult.status === "fulfilled" ? connectionResult.value : null;
   const cacheStatus = cacheStatusResult.status === "fulfilled" ? cacheStatusResult.value : null;
+  const overview = overviewResult.status === "fulfilled" ? overviewResult.value : null;
   const active = job?.status === "queued" || job?.status === "running" || recoveryJob?.status === "queued" || recoveryJob?.status === "running";
 
   return (
@@ -104,6 +107,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       {recoveryJob?.last_error ? <p className="notice error">{recoveryJob.last_error}</p> : null}
       <Refresh active={active} />
 
+      <OverviewPanel data={overview} />
       <RecoveryPanel data={recentRecovery} trend={recoveryTrend} />
 
       <section className="history" aria-labelledby="history-title">
