@@ -28,5 +28,5 @@ export async function loadActivitySplits(formData: FormData) {
     failed = true;
   }
 
-  redirect(`/activities/${encodeURIComponent(id)}${failed ? "?splits_error=1" : ""}#activity-splits-title`);
+  redirect(`/activities/${encodeURIComponent(id)}?${failed ? "splits_error=1" : "splits=loaded"}#activity-splits-title`);
 }

@@ -62,8 +62,11 @@ La PWA y su fallback offline se comprueban con una instancia demo aislada en los
 
 ```powershell
 cd apps/web
+npm run test:e2e
 npm run test:e2e:pwa
 ```
+
+El recorrido completo sincroniza y filtra las cinco disciplinas, abre detalle y vueltas, comprueba estados sin datos/error, teclado y layouts de 375 px y escritorio. `test:e2e:pwa` permite ejecutar únicamente las comprobaciones de instalación y offline.
 
 El service worker solo guarda la pantalla offline y el icono público; no persiste HTML de actividades, respuestas de API ni otros datos deportivos en Cache Storage.
 
