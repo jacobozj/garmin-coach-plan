@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
-from apps.api.app.persistence.models import Base, DailyMetric
+from apps.api.app.persistence.models import Activity, Base, DailyMetric
 from apps.api.app.persistence.models import SyncJob
 from apps.api.app.recovery_sync import RecoverySyncService
 from apps.api.app.sync import SyncService
@@ -136,6 +136,41 @@ def test_demo_covers_five_disciplines_and_preserves_missing_metrics(tmp_path):
             "max_hr_bpm": None,
             "calories": None,
         }
+
+
+def test_overview_uses_cached_local_dates_and_preserves_metric_coverage(tmp_path):
+    client, sync = demo_client(tmp_path)
+    assert client.get("/api/overview").json()["activity_count"] == 0
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+
+    result = client.get("/api/overview", params={"on_date": "2026-11-25", "days": 7})
+    assert result.status_code == 200
+    body = result.json()
+    assert (body["mode"], body["source"]) == ("demo", "synthetic")
+    assert (body["start_date"], body["end_date"]) == ("2026-11-19", "2026-11-25")
+    assert body["activity_count"] == 5
+    by_sport = {item["sport"]: item for item in body["sports"]}
+    assert set(by_sport) == {"road_biking", "mountain_biking", "running", "strength_training", "stretching"}
+    assert by_sport["road_biking"]["distance_meters"] == 42000
+    assert by_sport["road_biking"]["distance_count"] == 1
+    assert by_sport["strength_training"]["duration_seconds"] == 2700
+    assert by_sport["strength_training"]["distance_count"] == 0
+    assert by_sport["strength_training"]["distance_meters"] is None
+    assert by_sport["stretching"]["distance_meters"] is None
+
+    default_demo_period = client.get("/api/overview").json()
+    assert default_demo_period["end_date"] == "2026-11-25"
+    assert default_demo_period["activity_count"] == 5
+
+    shorter = client.get("/api/overview", params={"on_date": "2026-11-25", "days": 2}).json()
+    assert shorter["activity_count"] == 1
+    assert shorter["sports"][0]["sport"] == "road_biking"
+    assert client.get("/api/overview", params={"days": 0}).status_code == 422
+    assert client.get("/api/overview", params={"days": 367}).status_code == 422
+
+    with sync.sessions.begin() as db:
+        db.query(Activity).filter_by(external_id="demo-105").one().account_id = "primary"
+    assert client.get("/api/overview", params={"on_date": "2026-11-25", "days": 7}).json()["activity_count"] == 4
 
 
 def test_activity_detail_sync_is_cached_and_preserves_summary(tmp_path):

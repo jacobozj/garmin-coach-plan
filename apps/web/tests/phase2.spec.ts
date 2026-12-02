@@ -34,6 +34,26 @@ test.describe.serial("recorrido demo de fase 2", () => {
     await page.screenshot({ path: "test-results/desktop-detail.png" });
   });
 
+  test("resume cinco deportes con cobertura explícita en escritorio y móvil", async ({ page }) => {
+    await page.goto("/");
+    const overview = page.getByRole("region", { name: "Tu actividad por deporte" });
+    await expect(overview.locator(".overview-sport")).toHaveCount(5);
+    const strength = overview.locator(".overview-sport").filter({ has: page.getByRole("heading", { name: "Fuerza" }) });
+    await expect(strength.getByText("Cobertura: tiempo 1/1")).toBeVisible();
+    await expect(strength.getByText("Distancia registrada")).toHaveCount(0);
+    await overview.screenshot({ path: "test-results/desktop-overview.png" });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(overview.locator(".overview-sport")).toHaveCount(5);
+    await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+    await overview.screenshot({ path: "test-results/mobile-overview.png" });
+    await overview.getByRole("link", { name: "Ver actividades de MTB" }).click();
+    await expect(page).toHaveURL(/sport=mountain_biking/);
+    await expect(page.getByRole("link", { name: "MTB de ejemplo" })).toBeVisible();
+  });
+
   test("muestra métricas ausentes y estados vacío y error", async ({ page }) => {
     await page.goto("/activities/demo-105");
     await expect(page.getByText("Estiramientos")).toBeVisible();

@@ -16,6 +16,22 @@ export type ActivityPage = {
   activities: Activity[];
 };
 
+export type ActivityOverview = {
+  mode: "demo" | "real";
+  source: "synthetic" | "garmin";
+  start_date: string;
+  end_date: string;
+  activity_count: number;
+  sports: {
+    sport: string;
+    activity_count: number;
+    duration_seconds: number | null;
+    duration_count: number;
+    distance_meters: number | null;
+    distance_count: number;
+  }[];
+};
+
 export type ActivityDetail = {
   mode: "demo" | "real";
   activity: Activity & {

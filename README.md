@@ -24,6 +24,8 @@ npm run dev
 
 Abrir **http://localhost:3000** y pulsar «Sincronizar actividades». Aparecerán cinco actividades sintéticas —ruta, MTB, running, fuerza y estiramientos— con etiqueta de demostración. La API está en `http://127.0.0.1:8000/docs`. En demo, SQLite guarda la caché en `data/garmin_demo.db`.
 
+El panorama de la portada resume las actividades guardadas de un período de 28 días por deporte. En modo real termina hoy según `APP_TIMEZONE`; en demo termina en la fecha de la actividad sintética más reciente, para que la muestra no caduque. Suma tiempo y distancia solo donde hay valores registrados y muestra cuántas sesiones aportan a cada total. `GET /api/overview?days=28` lee SQLite; no consulta Garmin al abrir la página. Los deportes sin sesiones y las métricas ausentes se indican explícitamente.
+
 ## Conectar Garmin en este computador
 
 1. Cerrar la API demo si está corriendo. En la raíz, instalar la integración upstream fijada al SHA de [docs/upstream.md](docs/upstream.md):

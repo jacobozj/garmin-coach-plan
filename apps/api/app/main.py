@@ -18,6 +18,7 @@ from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
 from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
+from .overview import activity_overview
 from .persistence.database import make_session_factory
 from .persistence.models import Activity, DailyMetric, RecoverySyncJob, SyncJob
 from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
@@ -161,6 +162,14 @@ def create_app(
             "activities_last_success": utc_isoformat(activities_last_success),
             "recovery_last_success": utc_isoformat(recovery_last_success),
         }
+
+    @app.get("/api/overview")
+    def overview(days: int = Query(default=28, ge=1, le=366), on_date: date | None = None) -> dict:
+        with sessions() as db:
+            demo_latest = db.scalar(select(func.max(Activity.local_date)).where(Activity.account_id == account_id)) if mode == "demo" else None
+            end_date = on_date or demo_latest or datetime.now(sync.zone).date()
+            summary = activity_overview(db, account_id, end_date, days)
+        return {"mode": mode, "source": "synthetic" if mode == "demo" else "garmin", **summary}
 
     @app.get("/api/activities")
     def activities(
