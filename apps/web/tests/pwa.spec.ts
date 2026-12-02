@@ -45,6 +45,25 @@ test("service worker caches only the public offline shell", async ({ page }) => 
   expect(cacheState.entries.some((path) => path.startsWith("/api/") || path.startsWith("/activities/"))).toBeFalsy();
 });
 
+test("service worker update removes only obsolete app caches", async ({ page }) => {
+  await activateServiceWorker(page);
+  const keys = await page.evaluate(async () => {
+    await caches.open("garmin-coach-shell-v0");
+    await caches.open("unrelated-origin-cache");
+    const registration = await navigator.serviceWorker.register("/sw.js?e2e-update=1");
+    const worker = registration.installing ?? registration.waiting ?? registration.active;
+    if (worker && worker.state !== "activated") {
+      await new Promise<void>((resolve) => worker.addEventListener("statechange", () => {
+        if (worker.state === "activated") resolve();
+      }));
+    }
+    const result = (await caches.keys()).sort();
+    await caches.delete("unrelated-origin-cache");
+    return result;
+  });
+  expect(keys).toEqual(["garmin-coach-shell-v1", "unrelated-origin-cache"]);
+});
+
 test("offline navigation reveals the explicit privacy-safe fallback", async ({ page, context }) => {
   await activateServiceWorker(page);
   await context.setOffline(true);
