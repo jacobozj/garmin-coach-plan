@@ -1,12 +1,15 @@
 {
+  "synthetic": true,
   "start": 0,
   "limit": 20,
-  "count": 3,
+  "count": 5,
   "has_more": false,
   "next_start": null,
   "activities": [
-    {"id": "demo-101", "name": "Ruta de ejemplo", "type": "cycling", "start_time": "2026-11-25 07:00:00", "distance_meters": 42000, "duration_seconds": 6200},
+    {"id": "demo-101", "name": "Ruta de ejemplo", "type": "road_biking", "start_time": "2026-11-25 07:00:00", "distance_meters": 42000, "duration_seconds": 6200},
     {"id": "demo-102", "name": "Carrera de ejemplo", "type": "running", "start_time": "2026-11-23 06:30:00", "distance_meters": 8000, "duration_seconds": 2900},
-    {"id": "demo-103", "name": "Fuerza de ejemplo", "type": "strength_training", "start_time": "2026-11-21 18:00:00", "distance_meters": null, "duration_seconds": 2700}
+    {"id": "demo-103", "name": "Fuerza de ejemplo", "type": "strength_training", "start_time": "2026-11-21 18:00:00", "distance_meters": null, "duration_seconds": 2700},
+    {"id": "demo-104", "name": "MTB de ejemplo", "type": "mountain_biking", "start_time": "2026-11-20 08:15:00", "distance_meters": 28500, "duration_seconds": 5400},
+    {"id": "demo-105", "name": "Movilidad de ejemplo", "type": "stretching", "start_time": "2026-11-19 19:00:00", "distance_meters": null, "duration_seconds": 1200}
   ]
 }

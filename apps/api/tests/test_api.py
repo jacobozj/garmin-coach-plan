@@ -1,7 +1,9 @@
 import asyncio
 import importlib
+import json
 import time
 from datetime import date, datetime, timezone
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -13,6 +15,9 @@ from apps.api.app.persistence.models import SyncJob
 from apps.api.app.recovery_sync import RecoverySyncService
 from apps.api.app.sync import SyncService
 from apps.api.app.sync import utc_now
+
+
+FIXTURES = Path(__file__).resolve().parents[3] / "fixtures"
 
 
 def demo_client(tmp_path):
@@ -31,7 +36,7 @@ def test_demo_activities_are_cached_synthetic_and_paginated(tmp_path):
     body = response.json()
     assert body["mode"] == "demo"
     assert body["source"] == "synthetic"
-    assert body["total"] == 3
+    assert body["total"] == 5
     assert len(body["activities"]) == 1
     assert body["activities"][0]["id"].startswith("demo-")
     assert body["activities"][0]["start_utc"].endswith("+00:00")
@@ -100,6 +105,37 @@ def test_filters_and_cached_detail(tmp_path):
     assert strength["type"] == "strength_training"
     assert strength["distance_meters"] is None
     assert strength["metrics"]["avg_hr_bpm"] is None
+
+
+def test_demo_covers_five_disciplines_and_preserves_missing_metrics(tmp_path):
+    fixture = json.loads((FIXTURES / "demo_activities.json").read_text(encoding="utf-8"))
+    assert fixture["synthetic"] is True
+    client, sync = demo_client(tmp_path)
+    asyncio.run(sync.run_job(sync.create_or_resume(), page_size=2))
+
+    expected = {
+        "road_biking": "demo-101",
+        "mountain_biking": "demo-104",
+        "running": "demo-102",
+        "strength_training": "demo-103",
+        "stretching": "demo-105",
+    }
+    for sport, activity_id in expected.items():
+        filtered = client.get("/api/activities", params={"sport": sport}).json()
+        assert filtered["total"] == 1
+        assert filtered["activities"][0]["id"] == activity_id
+        detail = client.get(f"/api/activities/{activity_id}").json()["activity"]
+        assert detail["type"] == sport
+
+    for activity_id in ("demo-103", "demo-105"):
+        activity = client.get(f"/api/activities/{activity_id}").json()["activity"]
+        assert activity["distance_meters"] is None
+        assert activity["metrics"] == {
+            "moving_duration_seconds": None,
+            "avg_hr_bpm": None,
+            "max_hr_bpm": None,
+            "calories": None,
+        }
 
 
 def test_activity_detail_sync_is_cached_and_preserves_summary(tmp_path):
@@ -352,7 +388,7 @@ def test_demo_sync_finishes_both_read_jobs(tmp_path):
             time.sleep(0.01)
         assert activity["status"] == "succeeded"
         assert recovery["status"] == "succeeded"
-        assert client.get("/api/activities").json()["total"] == 3
+        assert client.get("/api/activities").json()["total"] == 5
         next_response = client.post("/api/sync")
         next_recovery = client.get(f"/api/recovery/sync/{next_response.json()['recovery_job_id']}").json()
         assert (date.fromisoformat(next_recovery["end_date"]) - date.fromisoformat(next_recovery["start_date"])).days == 6
