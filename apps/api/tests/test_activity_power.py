@@ -274,3 +274,29 @@ def test_absent_power_is_empty_not_zero(tmp_path):
     assert empty["status"] == "empty"
     assert empty["summary"]["avg_watts"] is None
     assert empty["samples"] == []
+    assert client.post("/api/activities/demo-104/power-sync").json() == empty
+
+
+def test_new_explicit_mapping_invalidates_only_power_cache(monkeypatch, tmp_path):
+    class CountingGateway(DemoGarminGateway):
+        calls = 0
+
+        async def get_activity_fit_records(self, activity_id, offset, limit):
+            self.calls += 1
+            return await super().get_activity_fit_records(activity_id, offset, limit)
+
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'remap.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = CountingGateway()
+    sync = SyncService(sessions, gateway, "America/Bogota", "demo")
+    asyncio.run(sync.run_job(sync.create_or_resume()))
+    client = TestClient(create_app(gateway, sessions))
+    assert client.post("/api/activities/demo-101/power-sync").json()["status"] == "loaded"
+    assert client.post("/api/activities/demo-101/detail-sync").json()["activity"]["detail_status"] == "loaded"
+    assert gateway.calls == 1
+    monkeypatch.setenv("GARMIN_CONNECT_IQ_POWER_FIELDS", '[{"name":"other_iq","definition_number":43,"units":"W"}]')
+    remapped = TestClient(create_app(gateway, sessions))
+    assert remapped.get("/api/activities/demo-101/power").json()["status"] == "unloaded"
+    assert remapped.get("/api/activities/demo-101").json()["activity"]["detail_status"] == "loaded"
+    assert remapped.post("/api/activities/demo-101/power-sync").json()["status"] == "loaded"
+    assert gateway.calls == 2

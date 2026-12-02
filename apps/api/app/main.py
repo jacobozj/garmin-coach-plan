@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from .garmin.demo import DemoGarminGateway
 from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
-from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields
+from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields, empty_power_result, mapping_hash
 from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .overview import activity_overview
@@ -71,6 +71,7 @@ def create_app(
     power_fields = configured_fields(os.getenv("GARMIN_CONNECT_IQ_POWER_FIELDS"))
     if mode == "demo":
         power_fields += (PowerField("synthetic_ci_power", 42, "watts", "connect_iq"),)
+    current_power_mapping = mapping_hash(power_fields)
 
     def cycling(row: Activity) -> bool:
         return row.sport in {"road_biking", "mountain_biking", "cycling"}
@@ -79,6 +80,8 @@ def create_app(
         if not cycling(row):
             return "unsupported"
         if row.power_loaded_at is None:
+            return "unloaded"
+        if not row.power_json or row.power_json.get("mapping_hash") != current_power_mapping:
             return "unloaded"
         return "loaded" if row.power_json and row.power_json.get("sample_count") else "empty"
 
@@ -90,11 +93,12 @@ def create_app(
             if row is None:
                 raise HTTPException(status_code=404, detail="Actividad no encontrada")
             cached = row.power_json or {}
+            status = power_status(row)
             return {
                 "mode": mode, "activity_id": activity_id,
-                "status": power_status(row), "loaded_at": utc_isoformat(row.power_loaded_at),
-                "summary": {key: value for key, value in cached.items() if key != "samples"} if row.power_loaded_at else None,
-                "samples": chart_samples(cached.get("samples", [])) if cached else [],
+                "status": status, "loaded_at": utc_isoformat(row.power_loaded_at) if status != "unloaded" else None,
+                "summary": {key: value for key, value in cached.items() if key not in {"samples", "mapping_hash"}} if status in {"loaded", "empty"} else None,
+                "samples": chart_samples(cached.get("samples", [])) if status == "loaded" else [],
             }
 
     async def run_activity_job(job_id: str) -> None:
@@ -263,10 +267,10 @@ def create_app(
             detail["splits_loaded_at"] = utc_isoformat(row.splits_loaded_at)
             detail["splits"] = row.splits_json
             detail["power_status"] = power_status(row)
-            detail["power_loaded_at"] = utc_isoformat(row.power_loaded_at)
+            detail["power_loaded_at"] = utc_isoformat(row.power_loaded_at) if power_status(row) != "unloaded" else None
             detail["power_summary"] = (
-                {key: value for key, value in row.power_json.items() if key != "samples"}
-                if row.power_json is not None else None
+                {key: value for key, value in row.power_json.items() if key not in {"samples", "mapping_hash"}}
+                if power_status(row) in {"loaded", "empty"} and row.power_json is not None else None
             )
             return {"mode": mode, "activity": detail}
 
@@ -344,7 +348,7 @@ def create_app(
                     raise HTTPException(status_code=404, detail="Actividad no encontrada")
                 if not cycling(row):
                     raise HTTPException(status_code=409, detail="Serie de potencia disponible solo para ciclismo")
-                if row.power_loaded_at is not None:
+                if power_status(row) != "unloaded":
                     return power_response(activity_id)
             if mcp_start_task is not None:
                 await mcp_start_task
@@ -354,7 +358,7 @@ def create_app(
                 while True:
                     page = await gateway.get_activity_fit_records(activity_id, offset, PAGE_LIMIT)
                     if page is None:
-                        curated = None
+                        curated = empty_power_result(power_fields)
                         break
                     next_offset = collector.add_page(page)
                     if next_offset is None:
@@ -369,7 +373,7 @@ def create_app(
                 ))
                 if row is None:
                     raise HTTPException(status_code=404, detail="Actividad no encontrada")
-                if row.power_loaded_at is None:
+                if power_status(row) == "unloaded":
                     row.power_json = curated
                     row.power_loaded_at = datetime.now(timezone.utc)
         return power_response(activity_id)

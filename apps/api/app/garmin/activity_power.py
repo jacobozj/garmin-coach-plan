@@ -5,6 +5,7 @@ and the original file never cross the persistence boundary.
 """
 
 import json
+import hashlib
 import math
 import statistics
 from dataclasses import dataclass
@@ -32,6 +33,23 @@ class PowerField:
 # FIT profile record (message 20), field 7. Verified against the installed
 # fitparse profile and the pinned MCP serializer; it reports units "watts".
 STANDARD_POWER = PowerField("power", 7, "watts", "fit_standard")
+POWER_CACHE_VERSION = 1
+
+
+def mapping_hash(fields: tuple[PowerField, ...]) -> str:
+    identity = [POWER_CACHE_VERSION, [(field.name, field.definition_number, field.units, field.source) for field in fields]]
+    return hashlib.sha256(json.dumps(identity, ensure_ascii=True).encode("utf-8")).hexdigest()
+
+
+def empty_power_result(fields: tuple[PowerField, ...]) -> dict[str, Any]:
+    return {
+        "mapping_hash": mapping_hash(fields), "source": "FIT original", "unit": "W",
+        "record_count": 0, "sample_count": 0, "coverage_percent": 0,
+        "first_timestamp": None, "last_timestamp": None,
+        "median_interval_seconds": None, "sample_frequency_hz": None,
+        "gap_count": 0, "ambiguous_record_count": 0, "duplicate_timestamp_count": 0,
+        "avg_watts": None, "max_watts": None, "normalized_watts": None, "samples": [],
+    }
 
 
 def configured_fields(raw: str | None) -> tuple[PowerField, ...]:
@@ -192,6 +210,7 @@ class PowerCollector:
         gaps = sum(interval > 2 * median for interval in intervals) if median and median > 0 else 0
         values = [sample["watts"] for sample in ordered]
         return {
+            "mapping_hash": mapping_hash(self.fields),
             "source": "FIT original", "unit": "W", "record_count": self.total_records,
             "sample_count": len(ordered), "coverage_percent": round(100 * len(ordered) / self.total_records, 1) if self.total_records else 0,
             "first_timestamp": ordered[0]["timestamp"] if ordered else None,
