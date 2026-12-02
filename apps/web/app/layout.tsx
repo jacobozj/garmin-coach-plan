@@ -19,6 +19,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
     <html lang="es">
       <body>
         <ServiceWorker />
+        <a className="skip-link" href="#main-content">Saltar al contenido</a>
         {children}
       </body>
     </html>

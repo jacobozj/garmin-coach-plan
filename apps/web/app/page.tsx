@@ -58,7 +58,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
   const active = job?.status === "queued" || job?.status === "running" || recoveryJob?.status === "queued" || recoveryJob?.status === "running";
 
   return (
-    <main className="shell">
+    <main className="shell" id="main-content">
       <header className="topbar">
         <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
         <div className="brand-name">Garmin Coach</div>
@@ -110,13 +110,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
         <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><span>{page?.total ?? 0} en el historial</span></div>
         {invalidRange ? <p className="notice error" role="alert">La fecha inicial debe ser anterior o igual a la fecha final.</p> : null}
         <form className="history-filters" action="/" method="get">
-          <label>Buscar por nombre<input name="search" defaultValue={params.search ?? ""} maxLength={100} placeholder="Ej. carrera" /></label>
-          <label>Deporte<select name="sport" defaultValue={params.sport ?? ""}>
+          <label>Buscar por nombre<input name="search" autoComplete="off" defaultValue={params.search ?? ""} maxLength={100} placeholder="Ej. carrera…" /></label>
+          <label>Deporte<select name="sport" autoComplete="off" defaultValue={params.sport ?? ""}>
             <option value="">Todos</option>
             {Object.entries(sportNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
-          <label>Desde<input name="from_date" type="date" defaultValue={params.from_date ?? ""} /></label>
-          <label>Hasta<input name="to_date" type="date" defaultValue={params.to_date ?? ""} /></label>
+          <label>Desde<input name="from_date" autoComplete="off" type="date" defaultValue={params.from_date ?? ""} /></label>
+          <label>Hasta<input name="to_date" autoComplete="off" type="date" defaultValue={params.to_date ?? ""} /></label>
           <button type="submit">Aplicar filtros</button>
           {filtered ? <Link href="/#history-title">Limpiar</Link> : null}
         </form>
