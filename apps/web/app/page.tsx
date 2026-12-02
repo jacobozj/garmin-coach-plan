@@ -3,13 +3,9 @@ import { apiFetch, type ActivityPage, type CacheStatus, type ConnectionStatus, t
 import { startHistorySync, startOlderRecoverySync, startSync } from "./actions";
 import { RecoveryPanel } from "./recovery-panel";
 import { Refresh } from "./refresh";
+import { sportName, sportNames } from "./sports";
 
 export const dynamic = "force-dynamic";
-
-const sportName: Record<string, string> = {
-  cycling: "Ciclismo", road_biking: "Ruta", mountain_biking: "MTB",
-  running: "Running", strength_training: "Fuerza", stretching: "Estiramientos",
-};
 
 function duration(seconds: number | null) {
   if (seconds == null) return "—";
@@ -117,7 +113,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
           <label>Buscar por nombre<input name="search" defaultValue={params.search ?? ""} maxLength={100} placeholder="Ej. carrera" /></label>
           <label>Deporte<select name="sport" defaultValue={params.sport ?? ""}>
             <option value="">Todos</option>
-            {Object.entries(sportName).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            {Object.entries(sportNames).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
           <label>Desde<input name="from_date" type="date" defaultValue={params.from_date ?? ""} /></label>
           <label>Hasta<input name="to_date" type="date" defaultValue={params.to_date ?? ""} /></label>
@@ -129,7 +125,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
           <div className="activity-list">
             {page.activities.map((activity) => (
               <article className="activity-row" key={activity.id}>
-                <span className="sport-pill">{sportName[activity.type ?? ""] ?? activity.type ?? "Otro deporte"}</span>
+                <span className="sport-pill">{sportName(activity.type)}</span>
                 <div className="activity-main"><h3><Link href={`/activities/${encodeURIComponent(activity.id)}`}>{activity.name}</Link></h3><p>{activity.local_date ? new Intl.DateTimeFormat("es-CO", { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${activity.local_date}T12:00:00Z`)) : "Fecha no disponible"}</p></div>
                 <div className="activity-meta"><strong>{distance(activity.distance_meters)}</strong><span>{duration(activity.duration_seconds)}</span></div>
               </article>

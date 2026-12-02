@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { apiFetch, type ActivityDetail } from "../../api";
 import { loadActivityDetail, loadActivitySplits } from "./actions";
+import { sportName } from "../../sports";
 
 export const dynamic = "force-dynamic";
 
@@ -104,7 +105,7 @@ export default async function ActivityPage({ params, searchParams }: {
     <Link className="back-link" href="/#history-title">← Volver a actividades</Link>
     {!activity ? <div className="empty-state"><h1>No se pudo abrir esta actividad</h1><p>Comprueba que la API esté activa y que la actividad siga en tu historial.</p></div> : <>
       <div className="detail-heading">
-        <div className="detail-heading-meta"><span className="sport-pill">{activity.type ?? "Otro deporte"}</span><span className="detail-source">{result.mode === "demo" ? "Datos de demostración" : "Datos de Garmin"}</span></div>
+        <div className="detail-heading-meta"><span className="sport-pill">{sportName(activity.type)}</span><span className="detail-source">{result.mode === "demo" ? "Datos de demostración" : "Datos de Garmin"}</span></div>
         <h1>{activity.name}</h1>
         <p>{activity.local_date ? new Intl.DateTimeFormat("es-CO", { dateStyle: "full", timeZone: "UTC" }).format(new Date(`${activity.local_date}T12:00:00Z`)) : "Fecha no disponible"}</p>
       </div>

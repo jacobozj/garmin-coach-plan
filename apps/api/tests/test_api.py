@@ -388,7 +388,7 @@ def test_demo_sync_finishes_both_read_jobs(tmp_path):
             time.sleep(0.01)
         assert activity["status"] == "succeeded"
         assert recovery["status"] == "succeeded"
-        assert client.get("/api/activities").json()["total"] == 3
+        assert client.get("/api/activities").json()["total"] == 5
         next_response = client.post("/api/sync")
         next_recovery = client.get(f"/api/recovery/sync/{next_response.json()['recovery_job_id']}").json()
         assert (date.fromisoformat(next_recovery["end_date"]) - date.fromisoformat(next_recovery["start_date"])).days == 6

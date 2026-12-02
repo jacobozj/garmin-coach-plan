@@ -22,7 +22,7 @@ npm ci
 npm run dev
 ```
 
-Abrir **http://localhost:3000** y pulsar «Sincronizar actividades». Aparecerán tres actividades sintéticas con etiqueta de demostración. La API está en `http://127.0.0.1:8000/docs`. En demo, SQLite guarda la caché en `data/garmin_demo.db`.
+Abrir **http://localhost:3000** y pulsar «Sincronizar actividades». Aparecerán cinco actividades sintéticas —ruta, MTB, running, fuerza y estiramientos— con etiqueta de demostración. La API está en `http://127.0.0.1:8000/docs`. En demo, SQLite guarda la caché en `data/garmin_demo.db`.
 
 ## Conectar Garmin en este computador
 
