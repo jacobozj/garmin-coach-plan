@@ -166,6 +166,36 @@ export type AthleteProfileResponse = {
   updated_at: string | null;
 };
 
+export type PlannedSport = ProfileSport;
+export type PlannedSession = {
+  id: string;
+  plan_id: string;
+  title: string;
+  sport: PlannedSport | null;
+  local_date: string;
+  start_time: string | null;
+  duration_minutes: number | null;
+  status: "draft" | "planned" | "rest" | "postponed" | "completed";
+  notes: string | null;
+  source: "manual";
+  revision: number;
+  matched_activity_id: string | null;
+};
+export type TrainingPlan = {
+  id: string;
+  name: string;
+  goal: string | null;
+  start_date: string;
+  end_date: string;
+  status: "draft" | "planned";
+  revision: number;
+  source: "manual";
+  sessions?: PlannedSession[];
+};
+export type TrainingPlanPage = { timezone: string; plans: TrainingPlan[] };
+export type TrainingPlanResponse = { timezone: string; plan: TrainingPlan; sessions: PlannedSession[] };
+export type TrainingPlanCreated = { timezone: string; plan: TrainingPlan };
+
 const base = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}, timeoutMs = 10000): Promise<T> {

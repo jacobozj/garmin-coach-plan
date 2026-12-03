@@ -104,3 +104,29 @@ def test_athlete_profile_migration_is_reversible(monkeypatch, tmp_path):
     with sessions() as db:
         tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
         assert "athlete_profiles" not in tables
+
+
+def test_training_plan_migration_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'planning-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0009")
+    sessions = make_session_factory(url)
+
+    command.upgrade(config, "0010")
+    with sessions.begin() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert {"training_plans", "planned_sessions", "planned_session_revisions"} <= tables
+        db.execute(text("""
+            INSERT INTO training_plans
+                (id, account_id, name, start_date, end_date, status, source, revision, created_at, updated_at)
+            VALUES
+                ('plan-test', 'demo', 'Sintético', '2026-12-01', '2026-12-07', 'draft', 'manual', 1, :now, :now)
+        """), {"now": utc_now()})
+
+    command.downgrade(config, "0009")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "training_plans" not in tables
+        assert "planned_sessions" not in tables
+        assert "planned_session_revisions" not in tables

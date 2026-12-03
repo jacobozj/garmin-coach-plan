@@ -16,6 +16,8 @@ La API queda disponible en `http://127.0.0.1:8000`; su documentación interactiv
 
 El primer corte de planificación añade `GET /api/profile` y `PUT /api/profile` para guardar perfil, zonas y disponibilidad semanal declarados por el usuario. No consulta ni escribe en Garmin. El contrato y la reversión de la migración están documentados en [docs/athlete-profile.md](docs/athlete-profile.md).
 
+La vista `/plan` permite crear un plan local y organizar una semana con sesiones de ruta, MTB, running, fuerza, movilidad o descanso. Mover, posponer, completar o eliminar una sesión conserva revisiones locales; una actividad realizada solo se vincula mediante confirmación manual. La migración `0010`, el contrato y sus límites están en [docs/planning-calendar-api.md](docs/planning-calendar-api.md). Ninguna acción del calendario llama a Garmin MCP.
+
 ## Probar la interfaz en modo demo
 
 Requiere Python 3.12+ y Node.js 22. Abrir PowerShell en la raíz del proyecto y usar dos terminales:

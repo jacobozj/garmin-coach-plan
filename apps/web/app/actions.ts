@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { apiFetch, type AthleteProfile, type AthleteProfileResponse, type ProfileSport, type SyncJob, type TrainingZone } from "./api";
+import { apiFetch, type AthleteProfile, type AthleteProfileResponse, type ProfileSport, type SyncJob, type TrainingPlanCreated, type TrainingZone } from "./api";
 
 export async function startSync() {
   try {
@@ -85,5 +85,83 @@ export async function saveProfile(formData: FormData) {
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error) throw error;
     redirect("/profile?error=save");
+  }
+}
+
+function planRedirect(planId?: string, start?: string, state?: string) {
+  const query = new URLSearchParams();
+  if (planId) query.set("plan", planId);
+  if (start) query.set("start", start);
+  if (state) query.set(state, "1");
+  redirect(`/plan?${query.toString()}`);
+}
+
+export async function createPlan(formData: FormData) {
+  const start = String(formData.get("start_date") ?? "");
+  const weekStart = String(formData.get("week_start") ?? start);
+  try {
+    const result = await apiFetch<TrainingPlanCreated>("/api/plans", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: formData.get("name"), goal: formData.get("goal") || null, start_date: start, end_date: formData.get("end_date"), status: "draft" }),
+    });
+    planRedirect(result.plan.id, weekStart, "created");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(undefined, weekStart, "error");
+  }
+}
+
+export async function createPlannedSession(formData: FormData) {
+  const planId = String(formData.get("plan_id"));
+  const start = String(formData.get("week_start") ?? "");
+  try {
+    const status = String(formData.get("status") || "planned");
+    await apiFetch(`/api/plans/${encodeURIComponent(planId)}/sessions`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: formData.get("title"), sport: status === "rest" ? null : formData.get("sport"), local_date: formData.get("local_date"),
+        start_time: formData.get("start_time") || null, duration_minutes: optionalNumber(formData.get("duration_minutes")),
+        status, notes: formData.get("notes") || null,
+      }),
+    });
+    planRedirect(planId, start, "saved");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(planId, start, "error");
+  }
+}
+
+export async function updatePlannedSession(formData: FormData) {
+  const planId = String(formData.get("plan_id"));
+  const sessionId = String(formData.get("session_id"));
+  const start = String(formData.get("week_start") ?? "");
+  try {
+    const status = String(formData.get("status"));
+    await apiFetch(`/api/plans/${encodeURIComponent(planId)}/sessions/${encodeURIComponent(sessionId)}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: formData.get("title"), sport: status === "rest" ? null : formData.get("sport"), local_date: formData.get("local_date"),
+        start_time: formData.get("start_time") || null, duration_minutes: optionalNumber(formData.get("duration_minutes")),
+        status, notes: formData.get("notes") || null,
+        matched_activity_id: formData.get("matched_activity_id") || null,
+      }),
+    });
+    planRedirect(planId, start, "saved");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(planId, start, "error");
+  }
+}
+
+export async function deletePlannedSession(formData: FormData) {
+  const planId = String(formData.get("plan_id"));
+  const sessionId = String(formData.get("session_id"));
+  const start = String(formData.get("week_start") ?? "");
+  try {
+    await apiFetch(`/api/plans/${encodeURIComponent(planId)}/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
+    planRedirect(planId, start, "deleted");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(planId, start, "error");
   }
 }

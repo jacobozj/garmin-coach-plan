@@ -72,9 +72,11 @@ test.describe.serial("recorrido demo de fase 2", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
     await page.keyboard.press("Tab");
-    const profile = page.getByRole("link", { name: "Perfil y plan" });
-    await expect(profile).toBeFocused();
-    expect(await profile.evaluate((element) => getComputedStyle(element).outlineWidth)).not.toBe("0px");
+    const plan = page.getByRole("link", { name: "Plan", exact: true });
+    await expect(plan).toBeFocused();
+    expect(await plan.evaluate((element) => getComputedStyle(element).outlineWidth)).not.toBe("0px");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Perfil", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     const sync = page.getByRole("button", { name: /Sincronizar actividades/ });
     await expect(sync).toBeFocused();
