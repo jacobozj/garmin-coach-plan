@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 
 type Step = { kind: string; duration_type?: "seconds" | "meters" | null; duration_value?: number | null; repeat_count?: number | null; steps?: Step[]; target?: Record<string, unknown> | null; notes?: string | null };
 type Workout = { id: string; name: string; sport: string; steps: Step[]; revision: number; updated_at: string };
-type Preview = { revision: number; valid: boolean; issues: { path: string; message: string }[]; flags: { code: string; path: string; message: string }[]; known_duration_seconds: number; duration_complete: boolean; garmin_translation: string; external_effect: boolean };
+type Preview = { revision: number; valid: boolean; issues: { path: string; message: string }[]; flags: { code: string; path: string; message: string }[]; known_duration_seconds: number; duration_complete: boolean; garmin_translation: string; garmin_dto_preview: Record<string, unknown> | null; external_effect: boolean };
 const sports = [["road_cycling", "Ciclismo de ruta"], ["mountain_biking", "MTB"], ["running", "Running"], ["strength", "Fuerza"], ["mobility", "Movilidad"]];
 const starter: Step[] = [{ kind: "warmup", duration_type: "seconds", duration_value: 600, target: null, notes: "" }];
 const formatDuration = (seconds: number) => `${Math.floor(seconds / 3600)} h ${String(Math.floor(seconds % 3600 / 60)).padStart(2, "0")} min`;
@@ -53,7 +53,8 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
           {preview ? <><div className="preview-metrics"><div><span>Tiempo conocido</span><strong>{formatDuration(preview.known_duration_seconds)}</strong></div><div><span>Estimación</span><strong>{preview.duration_complete ? "Completa" : "Parcial"}</strong></div><div><span>Efecto externo</span><strong>Ninguno</strong></div></div>
             <ul className="preview-steps">{flattenSteps(steps).map((step) => <li key={step.key} style={{ marginLeft: `${step.depth * 16}px` }}><span>{step.key}</span><div><strong>{step.label}</strong><small>{step.detail}</small></div></li>)}</ul>
             {[...preview.issues, ...preview.flags].map((issue, index) => <p className="preview-issue" key={`${issue.path}-${index}`}><strong>{issue.path}</strong> · {issue.message}</p>)}
-            <p className="preview-footnote">Traducción Garmin: no intentada. Esto es una vista previa local, no comprueba compatibilidad ni publica el workout.</p>
+            <p className="preview-footnote">{preview.garmin_translation === "preview_ready" ? "DTO Garmin construido localmente para el subconjunto auditado." : "La traducción está bloqueada por incompatibilidades o datos faltantes."} No se envía a MCP ni publica el workout.</p>
+            {preview.garmin_dto_preview ? <details className="garmin-dto"><summary>Inspeccionar DTO de vista previa</summary><pre>{JSON.stringify(preview.garmin_dto_preview, null, 2)}</pre></details> : null}
           </> : <p className="workout-empty-preview">Guarda el workout para revisar su duración, objetivos sin base y pasos abiertos.</p>}
         </section>
       </div>

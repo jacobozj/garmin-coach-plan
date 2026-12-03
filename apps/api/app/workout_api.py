@@ -99,9 +99,7 @@ def _basis_issues(db: Session, account_id: str, sport: str, steps: list[dict], p
         if not target:
             continue
         reason = None
-        if target["type"] == "power_percent_ftp" and athlete.get("ftp_watts") is None:
-            reason = "Falta FTP declarado; no se puede convertir el objetivo en vatios."
-        elif target["type"] == "heart_rate_zone":
+        if target["type"] == "heart_rate_zone":
             matching = [zone for zone in athlete.get("zones", []) if zone.get("sport") == sport
                         and zone.get("metric") == "heart_rate_bpm" and zone.get("name") == target.get("zone_name")]
             if not matching:
@@ -109,6 +107,94 @@ def _basis_issues(db: Session, account_id: str, sport: str, steps: list[dict], p
         if reason:
             issues.append({"code": "missing_target_basis", "path": step_path + ".target", "target": target, "message": reason})
     return issues
+
+
+SPORT_TYPES = {
+    "running": (1, "running"), "road_cycling": (2, "cycling"),
+    "mountain_biking": (2, "cycling"), "strength": (5, "strength_training"),
+    "mobility": (11, "mobility"),
+}
+STEP_TYPES = {"warmup": (1, "warmup"), "cooldown": (2, "cooldown"),
+              "interval": (3, "interval"), "recovery": (4, "recovery")}
+
+
+def _garmin_preview(name: str, sport: str, steps: list[dict]) -> tuple[dict | None, list[dict]]:
+    """Build a local Garmin DTO preview for the audited subset; never call MCP."""
+    issues: list[dict] = []
+    sport_id, sport_key = SPORT_TYPES[sport]
+    if sport == "strength":
+        issues.append({"code": "unsupported_strength_definition", "path": "sport",
+                       "message": "El contrato Garmin de fuerza requiere categoría y ejercicio por paso, campos que aún no admite el editor."})
+    order = 0
+
+    def map_steps(nodes: list[dict], path: str) -> list[dict]:
+        nonlocal order
+        mapped: list[dict] = []
+        for index, step in enumerate(nodes):
+            step_path = f"{path}[{index}]"
+            order += 1
+            if step["kind"] == "repeat":
+                mapped.append({"type": "RepeatGroupDTO", "stepOrder": order,
+                    "stepType": {"stepTypeId": 6, "stepTypeKey": "repeat"},
+                    "numberOfIterations": step["repeat_count"], "smartRepeat": False,
+                    "endCondition": {"conditionTypeId": 7, "conditionTypeKey": "iterations"},
+                    "endConditionValue": float(step["repeat_count"]),
+                    "workoutSteps": map_steps(step["steps"], f"{step_path}.steps")})
+                continue
+            if step["kind"] == "open":
+                issues.append({"code": "unsupported_open_step", "path": step_path,
+                               "message": "El contrato auditado no define un paso abierto sin condición final."})
+                continue
+            if sport == "strength":
+                continue
+            step_id, step_key = STEP_TYPES[step["kind"]]
+            condition = (2, "time") if step["duration_type"] == "seconds" else (3, "distance")
+            dto = {"type": "ExecutableStepDTO", "stepOrder": order,
+                   "stepType": {"stepTypeId": step_id, "stepTypeKey": step_key},
+                   "endCondition": {"conditionTypeId": condition[0], "conditionTypeKey": condition[1]},
+                   "endConditionValue": float(step["duration_value"])}
+            if step.get("notes"):
+                dto["description"] = step["notes"]
+            target = step.get("target")
+            if not target:
+                dto["targetType"] = {"workoutTargetTypeId": 1, "workoutTargetTypeKey": "no.target"}
+            elif target["type"] == "heart_rate_bpm":
+                dto["targetType"] = {"workoutTargetTypeId": 4, "workoutTargetTypeKey": "heart.rate.zone"}
+                dto["targetValueOne"], dto["targetValueTwo"] = target["minimum"], target["maximum"]
+            elif target["type"] == "heart_rate_zone":
+                import re
+                match = re.fullmatch(r"(?:z|zone\s*)?([1-5])", target["zone_name"].strip(), re.IGNORECASE)
+                if not match:
+                    issues.append({"code": "unsupported_zone_name", "path": step_path + ".target.zone_name",
+                                   "message": "Garmin requiere el número de zona 1–5; usa un nombre como Z2/Zone 2 y decláralo en el perfil."})
+                else:
+                    dto["targetType"] = {"workoutTargetTypeId": 4, "workoutTargetTypeKey": "heart.rate.zone"}
+                    dto["zoneNumber"] = int(match.group(1))
+            elif target["type"] == "power_watts" and sport in ("road_cycling", "mountain_biking"):
+                dto["targetType"] = {"workoutTargetTypeId": 6, "workoutTargetTypeKey": "power.between"}
+                dto["targetValueOne"], dto["targetValueTwo"] = target["minimum"], target["maximum"]
+            elif target["type"] == "power_percent_ftp" and sport in ("road_cycling", "mountain_biking"):
+                dto["targetType"] = {"workoutTargetTypeId": 2, "workoutTargetTypeKey": "power.zone"}
+                dto["targetValueOne"], dto["targetValueTwo"] = target["minimum"], target["maximum"]
+                dto["targetValueUnit"] = {"unitKey": "percent"}
+            elif target["type"] == "pace_seconds_per_km" and sport == "running":
+                dto["targetType"] = {"workoutTargetTypeId": 6, "workoutTargetTypeKey": "pace.zone"}
+                dto["targetValueOne"] = 1000 / target["maximum"]
+                dto["targetValueTwo"] = 1000 / target["minimum"]
+            else:
+                issues.append({"code": "unsupported_target", "path": step_path + ".target",
+                               "message": f"El objetivo {target['type']} no tiene mapping auditado para {sport}."})
+                continue
+            mapped.append(dto)
+        return mapped
+
+    mapped_steps = map_steps(steps, "steps")
+    if issues:
+        return None, issues
+    sport_dto = {"sportTypeId": sport_id, "sportTypeKey": sport_key}
+    return {"workoutName": name, "sportType": sport_dto,
+            "workoutSegments": [{"segmentOrder": 1, "sportType": sport_dto,
+                                 "workoutSteps": mapped_steps}]}, []
 
 
 def _duration_preview(steps: list[dict], path: str = "steps") -> tuple[int, list[dict]]:
@@ -193,10 +279,14 @@ def create_workout_router(sessions: sessionmaker[Session], account_id: str) -> A
             row = _owned(db, account_id, workout_id)
             steps = row.definition_json["steps"]
             issues = _basis_issues(db, account_id, row.sport, steps)
+            garmin_dto, translation_issues = _garmin_preview(row.name, row.sport, steps)
+            issues.extend(translation_issues)
             duration_seconds, flags = _duration_preview(steps)
             return {"workout_id": row.id, "revision": row.revision, "valid": not issues,
                     "issues": issues, "flags": flags, "known_duration_seconds": duration_seconds,
-                    "duration_complete": not flags, "steps": steps, "garmin_translation": "not_attempted",
+                    "duration_complete": not flags, "steps": steps,
+                    "garmin_translation": "preview_ready" if not issues and garmin_dto else "blocked",
+                    "garmin_dto_preview": garmin_dto if not issues else None,
                     "external_effect": False}
 
     return router
