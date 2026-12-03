@@ -166,6 +166,33 @@ export async function deletePlannedSession(formData: FormData) {
   }
 }
 
+export async function saveWorkout(formData: FormData) {
+  const id = String(formData.get("workout_id") ?? "");
+  try {
+    const steps = JSON.parse(String(formData.get("steps_json") ?? "[]"));
+    const payload = { name: String(formData.get("name") ?? "").trim(), sport: String(formData.get("sport") ?? "running"), steps };
+    const path = id ? `/api/workouts/${encodeURIComponent(id)}` : "/api/workouts";
+    const result = await apiFetch<{ workout: { id: string } }>(path, {
+      method: id ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
+    });
+    redirect(`/workouts?workout=${encodeURIComponent(result.workout.id)}&saved=1`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect(id ? `/workouts?workout=${encodeURIComponent(id)}&error=save` : "/workouts?error=save");
+  }
+}
+
+export async function deleteWorkout(formData: FormData) {
+  const id = String(formData.get("workout_id") ?? "");
+  try {
+    await apiFetch(`/api/workouts/${encodeURIComponent(id)}`, { method: "DELETE" });
+    redirect("/workouts?deleted=1");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect(`/workouts?workout=${encodeURIComponent(id)}&error=delete`);
+  }
+}
+
 function exerciseFields(formData: FormData) {
   const optionalInteger = (name: string) => optionalNumber(formData.get(name));
   const optionalText = (name: string) => String(formData.get(name) ?? "").trim() || null;

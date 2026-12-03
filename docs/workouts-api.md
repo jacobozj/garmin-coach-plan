@@ -1,0 +1,27 @@
+# Workouts locales: edición y preview
+
+Los workouts son definiciones estructuradas locales, separadas de actividades realizadas, sesiones del calendario y workouts publicados. Todas las rutas están limitadas a la cuenta local activa. `source` es `manual`; CRUD, revisiones y preview no llaman al GarminGateway ni producen efectos externos.
+
+## API
+
+- `GET /api/workouts`: lista definiciones locales.
+- `POST /api/workouts`: crea un workout con `name`, `sport` y lista `steps`.
+- `GET /api/workouts/{id}`: devuelve una definición.
+- `PUT /api/workouts/{id}`: reemplaza la definición completa e incrementa la revisión.
+- `DELETE /api/workouts/{id}`: elimina la definición y su historial local.
+- `GET /api/workouts/{id}/revisions`: devuelve snapshots anteriores.
+- `GET /api/workouts/{id}/preview`: valida localmente la definición y las bases disponibles para sus objetivos.
+
+Disciplinas válidas: `road_cycling`, `mountain_biking`, `running`, `strength`, `mobility`. Los tipos de paso hoja son `warmup`, `interval`, `recovery`, `cooldown` y `open`; `repeat` contiene `repeat_count` y pasos anidados. La duración usa pareja explícita `duration_type` (`seconds` o `meters`) y `duration_value`. Pasos `open` pueden omitir duración si incluyen objetivo o nota.
+
+Objetivos admitidos: valores absolutos `power_watts`, `heart_rate_bpm`, `pace_seconds_per_km`, `cadence_rpm`; relativos `power_percent_ftp`; o `heart_rate_zone` con `zone_name`. Todos requieren límites `minimum` y `maximum`. La vista previa señala objetivos FTP si el perfil no declara FTP, y zonas si no existe la zona declarada para esa disciplina. No convierte zonas, no calcula zonas ni inventa umbrales. Otros objetivos absolutos permanecen tal como fueron expresados.
+
+La respuesta preview incluye `valid`, `issues` con la ruta concreta del paso y el objetivo que requiere datos, `known_duration_seconds`, `duration_complete`, `flags`, `garmin_translation` y `garmin_dto_preview`. La duración conocida suma solo los segundos explícitos, incluyendo multiplicadores de bloques `repeat`; distancias y pasos abiertos se señalan sin estimar tiempo. El DTO se construye localmente para disciplinas, pasos y objetivos auditados; incompatibilidades y bases faltantes bloquean la traducción y devuelven `garmin_dto_preview: null`. El estado puede ser `preview_ready` o `blocked`; en ambos casos `external_effect: false`. El DTO no se envía a MCP, no garantiza aceptación posterior de Garmin ni constituye publicación. La interfaz Next.js está en `/workouts` y permite crear, editar, revisar y eliminar definiciones locales.
+
+El mapper actual admite running, ruta/MTB como cycling, fuerza y movilidad. La fuerza requiere `category` y `exercise_name` en los intervalos, con identificadores en mayúsculas y guiones bajos; las repeticiones se convierten en condición `reps`. Acepta duración en segundos/metros, rangos de FC, zona de FC declarada con nombre `Z1`–`Z5`, rangos de vatios y `% FTP` en ciclismo, y ritmo de running (transformado a m/s). Cadencia y nombres de zona que no resuelven a `Z1`–`Z5` se marcan como no soportados. No valida exhaustivamente los enums de ejercicios contra Garmin Connect; un DTO listo es una traducción estructural basada en la documentación upstream fijada, no una garantía de aceptación. Mantener esta lista alineada con [la auditoría del SHA upstream](upstream.md#contrato-de-escritura-de-workout-auditado-no-habilitado).
+
+## Persistencia y reversión
+
+La migración `0012` crea `workouts` con su árbol de pasos JSON y `workout_revisions` con snapshots previos. Las definiciones conservan el orden del árbol; un bloque repeat es atómico. La API aplica `0012` al inicio. Antes de actualizar una base real, detener la API y realizar una copia privada. Con la API detenida, `python -m alembic downgrade 0011` elimina workouts locales e historial; no modifica planes, ejercicios, actividades o perfil.
+
+Prueba sintética: `python -m pytest apps/api/tests/test_workouts_api.py apps/api/tests/test_demo_migration.py -q`.

@@ -68,7 +68,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   const exerciseMap = new Map(exerciseResults);
 
   return <main className="shell plan-shell" id="main-content">
-    <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/profile">Perfil</Link><span className="topbar-tag">Plan local</span></nav></header>
+    <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/workouts">Workouts</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Plan local</span></nav></header>
     <section className="plan-heading">
       <div><p className="section-kicker">Planificación manual</p><h1>La semana, antes de rodarla.</h1><p>Organiza sesiones locales sin publicar ni modificar nada en Garmin.</p></div>
       <div className="week-nav"><Link href={`/plan?start=${addDays(weekStart, -7)}${activePlan ? `&plan=${activePlan.id}` : ""}`}>Semana anterior</Link><strong>{dayLabel(weekStart)} — {dayLabel(weekEnd)}</strong><Link href={`/plan?start=${addDays(weekStart, 7)}${activePlan ? `&plan=${activePlan.id}` : ""}`}>Siguiente</Link></div>

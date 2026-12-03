@@ -34,4 +34,4 @@ Las fechas y horas son locales y cada respuesta de plan incluye la zona IANA con
 
 `python -m apps.api.app.serve` aplica `0010` automáticamente. Antes de actualizar una base real, detener la API y copiar privadamente `data/garmin_real.db`. Con la API detenida, `python -m alembic downgrade 0009` elimina planes, sesiones y revisiones; no modifica actividades realizadas ni el perfil del atleta.
 
-Este corte no implementa todavía plantillas, pasos estructurados de workout, ejercicios de fuerza/movilidad ni preview/publicación Garmin.
+Los pasos estructurados y el preview local de workouts están descritos en [workouts-api.md](workouts-api.md). Este corte no implementa publicación Garmin desde el calendario.

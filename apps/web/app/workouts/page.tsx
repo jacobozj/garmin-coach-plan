@@ -1,0 +1,65 @@
+import Link from "next/link";
+import { deleteWorkout, saveWorkout } from "../actions";
+import { apiFetch } from "../api";
+
+export const dynamic = "force-dynamic";
+
+type Step = { kind: string; duration_type?: "seconds" | "meters" | "repetitions" | null; duration_value?: number | null; repeat_count?: number | null; steps?: Step[]; target?: Record<string, unknown> | null; notes?: string | null; category?: string | null; exercise_name?: string | null };
+type Workout = { id: string; name: string; sport: string; steps: Step[]; revision: number; updated_at: string };
+type Preview = { revision: number; valid: boolean; issues: { path: string; message: string }[]; flags: { code: string; path: string; message: string }[]; known_duration_seconds: number; duration_complete: boolean; garmin_translation: string; garmin_dto_preview: Record<string, unknown> | null; external_effect: boolean };
+const sports = [["road_cycling", "Ciclismo de ruta"], ["mountain_biking", "MTB"], ["running", "Running"], ["strength", "Fuerza"], ["mobility", "Movilidad"]];
+const starter: Step[] = [{ kind: "warmup", duration_type: "seconds", duration_value: 600, target: null, notes: "" }];
+const formatDuration = (seconds: number) => `${Math.floor(seconds / 3600)} h ${String(Math.floor(seconds % 3600 / 60)).padStart(2, "0")} min`;
+function flattenSteps(steps: Step[], prefix = ""): { key: string; label: string; detail: string; depth: number }[] {
+  return steps.flatMap((step, index) => {
+    const key = prefix ? `${prefix}.${index + 1}` : String(index + 1);
+    const detail = step.duration_type === "seconds" ? `${Math.round(step.duration_value ?? 0)} s`
+      : step.duration_type === "meters" ? `${step.duration_value} m · tiempo sin estimar`
+        : step.duration_type === "repetitions" ? `${step.duration_value} repeticiones · tiempo sin estimar`
+        : step.kind === "open" ? "Paso abierto" : step.kind === "repeat" ? `${step.repeat_count} repeticiones` : "Sin duración";
+    const own = [{ key, label: step.kind === "repeat" ? `Bloque ${key}` : step.kind, detail, depth: key.split(".").length - 1 }];
+    return step.kind === "repeat" ? [...own, ...flattenSteps(step.steps ?? [], key)] : own;
+  });
+}
+
+export default async function WorkoutsPage({ searchParams }: { searchParams: Promise<{ workout?: string; saved?: string; deleted?: string; error?: string }> }) {
+  const params = await searchParams;
+  const listResult = await apiFetch<{ workouts: Workout[] }>("/api/workouts").then((value) => value, () => null);
+  const workouts = listResult?.workouts ?? [];
+  let selected = workouts.find((item) => item.id === params.workout) ?? null;
+  if (params.workout && !selected) selected = await apiFetch<{ workout: Workout }>(`/api/workouts/${encodeURIComponent(params.workout)}`).then((value) => value.workout, () => null);
+  const preview = selected ? await apiFetch<Preview>(`/api/workouts/${encodeURIComponent(selected.id)}/preview`).then((value) => value, () => null) : null;
+  const steps = selected?.steps ?? starter;
+
+  return <main className="shell workout-shell" id="main-content">
+    <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Editor local</span></nav></header>
+    <section className="workout-heading"><div><p className="section-kicker">Entrenamientos estructurados</p><h1>Diseña cada bloque.</h1><p>Define pasos, repeticiones y objetivos. La vista previa calcula solo el tiempo explícito y no publica nada en Garmin.</p></div><a className="workout-new" href="/workouts">＋ Nuevo workout</a></section>
+    {params.saved ? <p className="notice" role="status">Workout guardado. La revisión local quedó actualizada.</p> : null}
+    {params.deleted ? <p className="notice" role="status">Workout eliminado junto con sus revisiones.</p> : null}
+    {params.error ? <p className="notice workout-error" role="alert">No se pudo guardar o eliminar. Revisa los pasos y vuelve a intentar.</p> : null}
+    {!listResult ? <section className="workout-panel"><h2>API local no disponible</h2><p>Inicia la API para cargar y guardar workouts locales.</p></section> : <div className="workout-layout">
+      <aside className="workout-list"><h2>Biblioteca <span>{workouts.length}</span></h2>{workouts.length ? workouts.map((item) => <Link key={item.id} className={`workout-list-item${item.id === selected?.id ? " selected" : ""}`} href={`/workouts?workout=${encodeURIComponent(item.id)}`}><strong>{item.name}</strong><span>{sports.find(([key]) => key === item.sport)?.[1] ?? item.sport} · revisión {item.revision}</span></Link>) : <p>Aún no hay workouts guardados.</p>}</aside>
+      <div className="workout-main">
+        <section className="workout-panel"><div className="workout-panel-heading"><div><p className="section-kicker">{selected ? `Revisión ${selected.revision}` : "Borrador nuevo"}</p><h2>{selected ? "Editar workout" : "Crear workout"}</h2></div>{selected ? <span className="workout-source">Solo local</span> : null}</div>
+          <form action={saveWorkout} className="workout-form"><input type="hidden" name="workout_id" value={selected?.id ?? ""} />
+            <label>Nombre<input name="name" required maxLength={120} defaultValue={selected?.name ?? ""} placeholder="Ej. 4 × 4 min a umbral" /></label>
+            <label>Disciplina<select name="sport" defaultValue={selected?.sport ?? "running"}>{sports.map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
+            <label>Pasos estructurados <span>JSON editable · segundos o metros</span><textarea name="steps_json" required spellCheck={false} defaultValue={JSON.stringify(steps, null, 2)} /></label>
+            <p className="workout-hint">Tipos: warmup, interval, recovery, cooldown, open y repeat. La duración usa segundos o metros; fuerza también admite repeticiones y requiere <code>category</code> y <code>exercise_name</code> Garmin por ejercicio. Los bloques repeat contienen <code>repeat_count</code> y <code>steps</code>.</p>
+            <div className="workout-actions"><button type="submit">{selected ? "Guardar revisión" : "Crear workout"}</button></div>
+          </form>
+          {selected ? <form action={deleteWorkout} className="workout-delete-form"><input type="hidden" name="workout_id" value={selected.id} /><button className="workout-delete" type="submit">Eliminar workout</button></form> : null}
+        </section>
+        <section className="workout-panel workout-preview" aria-labelledby="preview-title"><div className="workout-panel-heading"><div><p className="section-kicker">Revisión local {preview ? `· #${preview.revision}` : ""}</p><h2 id="preview-title">Vista previa</h2></div><span className="preview-status">{preview ? preview.valid ? "Estructura válida" : "Requiere datos" : "Guarda para previsualizar"}</span></div>
+          {preview ? <><div className="preview-metrics"><div><span>Tiempo conocido</span><strong>{formatDuration(preview.known_duration_seconds)}</strong></div><div><span>Estimación</span><strong>{preview.duration_complete ? "Completa" : "Parcial"}</strong></div><div><span>Efecto externo</span><strong>Ninguno</strong></div></div>
+            <ul className="preview-steps">{flattenSteps(steps).map((step) => <li key={step.key} style={{ marginLeft: `${step.depth * 16}px` }}><span>{step.key}</span><div><strong>{step.label}</strong><small>{step.detail}</small></div></li>)}</ul>
+            {[...preview.issues, ...preview.flags].map((issue, index) => <p className="preview-issue" key={`${issue.path}-${index}`}><strong>{issue.path}</strong> · {issue.message}</p>)}
+            <p className="preview-footnote">{preview.garmin_translation === "preview_ready" ? "DTO Garmin construido localmente para el subconjunto auditado." : "La traducción está bloqueada por incompatibilidades o datos faltantes."} No se envía a MCP ni publica el workout.</p>
+            {preview.garmin_dto_preview ? <details className="garmin-dto"><summary>Inspeccionar DTO de vista previa</summary><pre>{JSON.stringify(preview.garmin_dto_preview, null, 2)}</pre></details> : null}
+          </> : <p className="workout-empty-preview">Guarda el workout para revisar su duración, objetivos sin base y pasos abiertos.</p>}
+        </section>
+      </div>
+    </div>}
+    <footer className="workout-footer">Workouts locales · separados del calendario, las actividades realizadas y las publicaciones Garmin.</footer>
+  </main>;
+}
