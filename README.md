@@ -60,6 +60,8 @@ El panel de recuperación incluye una tendencia de duración de 28 días. Los d�
 
 En el detalle de una actividad, las vueltas se consultan bajo demanda y se guardan separadas del resumen y del detalle escalar. La caché y sus límites están descritos en [docs/activity-splits-cache.md](docs/activity-splits-cache.md).
 
+Para ciclismo, «Consultar potencia FIT» analiza el FIT original dentro del proceso MCP con una extensión local y el cliente Garmin ya autenticado. La API guarda únicamente timestamps y watts curados; nunca el archivo, mensajes FIT completos ni coordenadas. Visitas posteriores usan SQLite. Connect IQ se selecciona por `application_id`, `developer_data_index` y `definition_number`, sin tratar el nombre como identidad. Los metadatos de candidatos aparecen en el detalle para inspección local. La potencia normalizada no se calcula. Ver [contrato, límites y configuración](docs/activity-power-cache.md).
+
 La PWA y su fallback offline se comprueban con una instancia demo aislada en los puertos 3013/8013. El test usa una SQLite temporal fuera del repositorio y Chrome instalado, y termina ambos procesos al finalizar:
 
 ```powershell

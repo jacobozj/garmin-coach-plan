@@ -20,6 +20,10 @@ def test_pinned_upstream_read_schema():
     assert schemas["get_activities"]["properties"]["limit"]["type"] == "integer"
     assert schemas["get_activity"]["required"] == ["activity_id"]
     assert schemas["get_activity_splits"]["required"] == ["activity_id"]
+    fit = schemas["get_activity_fit_messages"]
+    assert fit["required"] == ["activity_id"]
+    assert fit["properties"]["message_offset"]["type"] == "integer"
+    assert fit["properties"]["message_limit"]["type"] == "integer"
     assert "upload_workout" not in schemas
 
 

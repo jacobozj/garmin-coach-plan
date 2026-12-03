@@ -14,6 +14,7 @@ def test_local_mcp_lists_read_tools_without_garmin_login(tmp_path):
         try:
             names = {tool.name for tool in await gateway.capabilities()}
             assert "get_activities" in names
+            assert "get_activity_power_fit" in names
             assert "upload_workout" not in names
             assert gateway.connection_status() == {"mcp_ready": True, "garmin_tokens_present": False}
         finally:

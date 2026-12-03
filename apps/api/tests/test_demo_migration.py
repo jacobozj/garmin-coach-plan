@@ -32,6 +32,30 @@ def test_legacy_demo_records_never_appear_as_real_garmin(monkeypatch, tmp_path):
     with sessions() as db:
         assert db.execute(text("SELECT detail_loaded_at FROM activities")).scalar() is None
         assert db.execute(text("SELECT splits_loaded_at FROM activities")).scalar() is None
+        assert db.execute(text("SELECT power_loaded_at FROM activities")).scalar() is None
+
+
+def test_power_cache_migration_is_reversible_without_losing_activity(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'power-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0007")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO activities (account_id, external_id, name, source_json, updated_at)
+            VALUES ('demo', 'demo-900', 'Sintética', '{}', :updated_at)
+        """), {"updated_at": utc_now()})
+    command.upgrade(config, "0008")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
+        assert {"power_json", "power_loaded_at"} <= columns
+        assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
+    command.downgrade(config, "0007")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
+        assert "power_json" not in columns
+        assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
 
 
 def test_activity_splits_migration_upgrades_and_downgrades_without_losing_activity(monkeypatch, tmp_path):

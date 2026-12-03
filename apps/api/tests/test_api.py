@@ -48,7 +48,7 @@ def test_demo_capabilities_do_not_claim_real_schemas(tmp_path):
     assert response.status_code == 200
     assert response.json()["mode"] == "demo"
     assert [tool["name"] for tool in response.json()["tools"]] == [
-        "get_activities", "get_activity", "get_activity_splits", "get_sleep_summary",
+        "get_activities", "get_activity", "get_activity_splits", "get_activity_fit_messages", "get_activity_power_fit", "get_sleep_summary",
     ]
 
 
