@@ -525,7 +525,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 **Salida:** puedo navegar por datos reales o demo claramente etiquetado en móvil/escritorio; sin depender de Garmin en cada refresh.
 
 ### Fase 3 — Planificación y Garmin write flow
-- [ ] Perfil atleta, zonas y disponibilidad.
+- [x] Perfil atleta, zonas y disponibilidad.
 - [ ] Calendario, plan manual multideportivo, plantillas, editor workout/rutinas y preview.
 - [ ] Modelos y registro manual de ejercicios, series, repeticiones, descansos y movilidad.
 - [ ] Mapper de Garmin, validación y registro de operaciones.

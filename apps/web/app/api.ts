@@ -139,6 +139,33 @@ export type CacheStatus = {
   recovery_last_success: string | null;
 };
 
+export type ProfileSport = "road_cycling" | "mountain_biking" | "running" | "strength" | "mobility";
+export type TrainingZone = {
+  sport: ProfileSport;
+  metric: "heart_rate_bpm" | "power_watts" | "pace_seconds_per_km";
+  name: string;
+  minimum: number;
+  maximum: number;
+  source: "user_declared";
+  effective_from: string | null;
+};
+export type AthleteProfile = {
+  display_name: string | null;
+  timezone: string;
+  unit_system: "metric" | "imperial";
+  goal: string | null;
+  ftp_watts: number | null;
+  max_heart_rate_bpm: number | null;
+  sensors: ("heart_rate" | "power_meter" | "cadence" | "running_dynamics" | "sleep_tracking")[];
+  zones: TrainingZone[];
+  availability: { weekday: number; available_minutes: number; preferred_sports: ProfileSport[] }[];
+};
+export type AthleteProfileResponse = {
+  profile: AthleteProfile | null;
+  source: "user_declared" | null;
+  updated_at: string | null;
+};
+
 const base = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
 
 export async function apiFetch<T>(path: string, options: RequestInit = {}, timeoutMs = 10000): Promise<T> {
