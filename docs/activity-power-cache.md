@@ -20,7 +20,11 @@ El campo estándar activo es `record.power` del perfil FIT: número de definici�
 [{"application_id":"00112233445566778899aabbccddeeff","developer_data_index":7,"definition_number":42,"units":"watts"}]
 ```
 
-`garmin-fit-sdk==21.223.0` extrae `developer_data_id` y `field_description` del FIT original. La selección usa `(application_id, developer_data_index, field_definition_number)`; nombre y unidad describen el campo, no son su identidad. La escala y el offset FIT se aplican antes de validar watts. El endpoint de potencia devuelve los candidatos saneados para inspeccionarlos localmente. No se hizo una lectura Garmin real; los identificadores concretos de CyclingDF4 2 requieren validar una actividad con autorización explícita.
+`garmin-fit-sdk==21.223.0` extrae `developer_data_id` y `field_description` del FIT original. La selección usa `(application_id, developer_data_index, field_definition_number)`; nombre y unidad describen el campo, no son su identidad. La escala y el offset FIT se aplican antes de validar watts. El endpoint de potencia devuelve los candidatos saneados para inspeccionarlos localmente. El mapeo real confirmado de CyclingDF4 2 se documenta a continuación sin datos de la actividad.
+
+### CyclingDF4 2
+
+Se validó una lectura real autorizada sin conservar el archivo ni datos de la actividad. El `application_id` extraído fue `40f6af01a3e94edfa936a2bdb5c37bc6`, que coincide con el identificador público de [CyclingDF4 2 en Connect IQ Store](https://apps.garmin.com/en-US/apps/40f6af01-a3e9-4edf-a936-a2bdb5c37bc6). El FIT describió `curPower` como `developer_data_index=0`, `field_definition_number=0`, unidad `W`; este campo produjo muestras válidas en los registros. `avgPower`, definición 1, también aparece en la descripción con unidad `W`, pero no produjo valores por registro en esa actividad. La configuración selecciona solo `curPower`; el valor validado ya está en `.env.example`. No se guardaron el nombre/fecha/ID de la actividad, cantidades, valores de potencia, FIT ni coordenadas.
 
 ## Operación y reversión
 
