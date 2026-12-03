@@ -165,3 +165,50 @@ export async function deletePlannedSession(formData: FormData) {
     planRedirect(planId, start, "error");
   }
 }
+
+function exerciseFields(formData: FormData) {
+  const optionalInteger = (name: string) => optionalNumber(formData.get(name));
+  const optionalText = (name: string) => String(formData.get(name) ?? "").trim() || null;
+  return {
+    name: String(formData.get("exercise_name") ?? "").trim(),
+    body_region: optionalText("body_region"),
+    instructions: optionalText("instructions"),
+    sets: optionalInteger("sets"),
+    repetitions: optionalInteger("repetitions"),
+    load_kg: optionalNumber(formData.get("load_kg")),
+    duration_seconds: optionalInteger("duration_seconds"),
+    rest_seconds: optionalInteger("rest_seconds"),
+  };
+}
+
+export async function saveExercise(formData: FormData) {
+  const planId = String(formData.get("plan_id"));
+  const sessionId = String(formData.get("session_id"));
+  const exerciseId = String(formData.get("exercise_id") ?? "");
+  const start = String(formData.get("week_start") ?? "");
+  try {
+    await apiFetch(`/api/plans/${encodeURIComponent(planId)}/sessions/${encodeURIComponent(sessionId)}/exercises${exerciseId ? `/${encodeURIComponent(exerciseId)}` : ""}`, {
+      method: exerciseId ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(exerciseFields(formData)),
+    });
+    planRedirect(planId, start, "exercise_saved");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(planId, start, "exercise_error");
+  }
+}
+
+export async function deleteExercise(formData: FormData) {
+  const planId = String(formData.get("plan_id"));
+  const sessionId = String(formData.get("session_id"));
+  const exerciseId = String(formData.get("exercise_id"));
+  const start = String(formData.get("week_start") ?? "");
+  try {
+    await apiFetch(`/api/plans/${encodeURIComponent(planId)}/sessions/${encodeURIComponent(sessionId)}/exercises/${encodeURIComponent(exerciseId)}`, { method: "DELETE" });
+    planRedirect(planId, start, "exercise_deleted");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(planId, start, "exercise_error");
+  }
+}

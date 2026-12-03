@@ -1,6 +1,6 @@
 import Link from "next/link";
-import { createPlan, createPlannedSession, deletePlannedSession, updatePlannedSession } from "../actions";
-import { apiFetch, type PlannedSession, type TrainingPlan, type TrainingPlanPage, type TrainingPlanResponse } from "../api";
+import { createPlan, createPlannedSession, deleteExercise, deletePlannedSession, saveExercise, updatePlannedSession } from "../actions";
+import { apiFetch, type PlannedExercise, type PlannedSession, type TrainingPlan, type TrainingPlanPage, type TrainingPlanResponse } from "../api";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +31,22 @@ function SessionFields({ session, date }: { session?: PlannedSession; date: stri
   </>;
 }
 
-export default async function PlanPage({ searchParams }: { searchParams: Promise<{ start?: string; plan?: string; created?: string; saved?: string; deleted?: string; error?: string }> }) {
+function ExerciseFields({ exercise }: { exercise?: PlannedExercise }) {
+  return <>
+    <label>Ejercicio<input name="exercise_name" required maxLength={120} defaultValue={exercise?.name ?? ""} placeholder="Ej. Sentadilla" /></label>
+    <label>Región corporal<input name="body_region" maxLength={80} defaultValue={exercise?.body_region ?? ""} placeholder="Opcional" /></label>
+    <div className="exercise-number-grid">
+      <label>Series<input name="sets" type="number" min="1" max="100" defaultValue={exercise?.sets ?? ""} /></label>
+      <label>Repeticiones<input name="repetitions" type="number" min="1" max="1000" defaultValue={exercise?.repetitions ?? ""} /></label>
+      <label>Carga (kg)<input name="load_kg" type="number" min="0" max="1000" step="0.5" defaultValue={exercise?.load_kg ?? ""} /></label>
+      <label>Duración (s)<input name="duration_seconds" type="number" min="1" max="86400" defaultValue={exercise?.duration_seconds ?? ""} /></label>
+      <label>Descanso (s)<input name="rest_seconds" type="number" min="0" max="86400" defaultValue={exercise?.rest_seconds ?? ""} /></label>
+    </div>
+    <label>Instrucciones<textarea name="instructions" maxLength={2000} rows={2} defaultValue={exercise?.instructions ?? ""} /></label>
+  </>;
+}
+
+export default async function PlanPage({ searchParams }: { searchParams: Promise<{ start?: string; plan?: string; created?: string; saved?: string; deleted?: string; error?: string; exercise_saved?: string; exercise_deleted?: string; exercise_error?: string }> }) {
   const params = await searchParams;
   const weekStart = mondayFor(params.start);
   const weekEnd = addDays(weekStart, 6);
@@ -44,6 +59,13 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   } catch { /* explicit state below */ }
   const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
   const sessions = activePlan?.sessions ?? [];
+  const exerciseResults = activePlan ? await Promise.all(sessions.filter((session) => session.sport === "strength" || session.sport === "mobility").map(async (session) => {
+    try {
+      const result = await apiFetch<{ exercises: PlannedExercise[] }>(`/api/plans/${encodeURIComponent(activePlan!.id)}/sessions/${encodeURIComponent(session.id)}/exercises`);
+      return [session.id, result.exercises] as const;
+    } catch { return [session.id, [] as PlannedExercise[]] as const; }
+  })) : [];
+  const exerciseMap = new Map(exerciseResults);
 
   return <main className="shell plan-shell" id="main-content">
     <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/profile">Perfil</Link><span className="topbar-tag">Plan local</span></nav></header>
@@ -55,6 +77,9 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
     {params.created ? <p className="notice" role="status">Plan creado. Ya puedes añadir sesiones.</p> : null}
     {params.saved ? <p className="notice" role="status">Sesión guardada y revisión registrada.</p> : null}
     {params.deleted ? <p className="notice" role="status">Sesión eliminada del plan local.</p> : null}
+    {params.exercise_saved ? <p className="notice" role="status">Ejercicio guardado.</p> : null}
+    {params.exercise_deleted ? <p className="notice" role="status">Ejercicio eliminado.</p> : null}
+    {params.exercise_error ? <p className="notice error" role="alert">No se pudo guardar el ejercicio. Revisa los valores ingresados.</p> : null}
     {params.error ? <p className="notice error" role="alert">No se pudo guardar el cambio. Revisa fechas, duración y límites del plan.</p> : null}
     {!page ? <div className="empty-state"><h2>La API no responde</h2><p>Inicia el servidor de Python y vuelve a cargar. El calendario guardado permanece en SQLite.</p></div> : null}
 
@@ -72,6 +97,14 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           <header><h2 id={`day-${date}`}>{dayLabel(date)}</h2><span>{daySessions.length || "Sin"} {daySessions.length === 1 ? "sesión" : "sesiones"}</span></header>
           <div className="day-session-list">{daySessions.map((session) => <article className={`planned-session status-${session.status}`} key={session.id}>
             <div className="session-summary"><span>{sports.find(([value]) => value === session.sport)?.[1]}</span><h3>{session.title}</h3><p>{session.start_time || "Sin hora"}{session.duration_minutes ? ` · ${session.duration_minutes} min` : " · duración abierta"}</p><small>{statusNames[session.status]} · revisión {session.revision}</small>{session.matched_activity_id ? <small>Actividad vinculada manualmente</small> : null}</div>
+            {(session.sport === "strength" || session.sport === "mobility") ? <section className="exercise-editor" aria-label={`Ejercicios de ${session.title}`}>
+              <h4>Rutina local</h4>
+              {(exerciseMap.get(session.id) ?? []).map((exercise) => <article className="exercise-row" key={exercise.id}>
+                <div><strong>{exercise.ordinal + 1}. {exercise.name}</strong><p>{exercise.sets == null ? "—" : `${exercise.sets} series`}{exercise.repetitions == null ? "" : ` · ${exercise.repetitions} rep`}{exercise.load_kg == null ? "" : ` · ${exercise.load_kg} kg`}{exercise.duration_seconds == null ? "" : ` · ${exercise.duration_seconds} s`}{exercise.rest_seconds == null ? "" : ` · descanso ${exercise.rest_seconds} s`}</p><small>{exercise.body_region ?? "Región sin indicar"}</small></div>
+                <details><summary>Editar</summary><form action={saveExercise}><input type="hidden" name="plan_id" value={activePlan!.id} /><input type="hidden" name="session_id" value={session.id} /><input type="hidden" name="exercise_id" value={exercise.id} /><input type="hidden" name="week_start" value={weekStart} /><ExerciseFields exercise={exercise} /><button type="submit">Guardar ejercicio</button></form><form className="delete-session" action={deleteExercise}><input type="hidden" name="plan_id" value={activePlan!.id} /><input type="hidden" name="session_id" value={session.id} /><input type="hidden" name="exercise_id" value={exercise.id} /><input type="hidden" name="week_start" value={weekStart} /><button type="submit">Eliminar ejercicio</button></form></details>
+              </article>)}
+              <details className="add-exercise"><summary>Añadir ejercicio</summary><form action={saveExercise}><input type="hidden" name="plan_id" value={activePlan!.id} /><input type="hidden" name="session_id" value={session.id} /><input type="hidden" name="week_start" value={weekStart} /><ExerciseFields /><button type="submit">Guardar ejercicio</button></form></details>
+            </section> : null}
             <details><summary>Editar sesión</summary><form action={updatePlannedSession}><input type="hidden" name="plan_id" value={activePlan.id} /><input type="hidden" name="session_id" value={session.id} /><input type="hidden" name="week_start" value={weekStart} /><SessionFields session={session} date={date} /><button type="submit">Guardar cambios</button></form><form className="delete-session" action={deletePlannedSession}><input type="hidden" name="plan_id" value={activePlan.id} /><input type="hidden" name="session_id" value={session.id} /><input type="hidden" name="week_start" value={weekStart} /><button type="submit">Eliminar del plan</button></form></details>
           </article>)}</div>
           <details className="add-session"><summary>Añadir sesión</summary><form action={createPlannedSession}><input type="hidden" name="plan_id" value={activePlan.id} /><input type="hidden" name="week_start" value={weekStart} /><SessionFields date={date} /><button type="submit">Guardar sesión</button></form></details>

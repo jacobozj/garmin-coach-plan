@@ -130,3 +130,19 @@ def test_training_plan_migration_is_reversible(monkeypatch, tmp_path):
         assert "training_plans" not in tables
         assert "planned_sessions" not in tables
         assert "planned_session_revisions" not in tables
+
+
+def test_planned_exercises_migration_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'exercises-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0010")
+    sessions = make_session_factory(url)
+    command.upgrade(config, "0011")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "planned_exercises" in tables
+    command.downgrade(config, "0010")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "planned_exercises" not in tables

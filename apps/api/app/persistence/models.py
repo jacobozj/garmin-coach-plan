@@ -137,3 +137,23 @@ class PlannedSessionRevision(Base):
     revision: Mapped[int] = mapped_column(Integer)
     snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PlannedExercise(Base):
+    __tablename__ = "planned_exercises"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("planned_sessions.id"), index=True)
+    ordinal: Mapped[int] = mapped_column(Integer)
+    name: Mapped[str] = mapped_column(String(120))
+    body_region: Mapped[str | None] = mapped_column(String(80))
+    instructions: Mapped[str | None] = mapped_column(Text)
+    sets: Mapped[int | None] = mapped_column(Integer)
+    repetitions: Mapped[int | None] = mapped_column(Integer)
+    load_kg: Mapped[float | None] = mapped_column(Float)
+    duration_seconds: Mapped[int | None] = mapped_column(Integer)
+    rest_seconds: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
