@@ -2,10 +2,10 @@
   "synthetic": true,
   "cases": {
     "demo-101": [
-      {"timestamp": "2026-11-25T12:00:00Z", "name": "synthetic_ci_power", "definition_number": 42, "units": "watts", "watts": 180},
-      {"timestamp": "2026-11-25T12:00:01Z", "name": "synthetic_ci_power", "definition_number": 42, "units": "watts", "watts": 210},
-      {"timestamp": "2026-11-25T12:00:03Z", "name": "synthetic_ci_power", "definition_number": 42, "units": "watts", "watts": 0},
-      {"timestamp": "2026-11-25T12:00:04Z", "name": "synthetic_ci_power", "definition_number": 42, "units": "watts", "watts": 260}
+      {"timestamp": "2026-11-25T12:00:00Z", "name": "power", "definition_number": 7, "units": "watts", "watts": 180},
+      {"timestamp": "2026-11-25T12:00:01Z", "name": "power", "definition_number": 7, "units": "watts", "watts": 210},
+      {"timestamp": "2026-11-25T12:00:03Z", "name": "power", "definition_number": 7, "units": "watts", "watts": 0},
+      {"timestamp": "2026-11-25T12:00:04Z", "name": "power", "definition_number": 7, "units": "watts", "watts": 260}
     ],
     "demo-104": [
       {"timestamp": "2026-11-20T13:15:00Z", "name": "power", "definition_number": 7, "units": "watts", "watts": 120},

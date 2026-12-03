@@ -144,11 +144,11 @@ export default async function ActivityPage({ params, searchParams }: {
         })}</ol> : null}
       </section>
       {power?.status !== "unsupported" && (activity.type === "road_biking" || activity.type === "mountain_biking" || activity.type === "cycling") ? <section className="activity-detail-section" aria-labelledby="activity-power-title">
-        <div className="activity-detail-intro"><div><h2 id="activity-power-title">Potencia FIT</h2><p>Muestras medidas por el dispositivo; los campos Connect IQ requieren identificación explícita.</p></div>{power?.loaded_at ? <span>Consultada {new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(power.loaded_at))} UTC</span> : null}</div>
+        <div className="activity-detail-intro"><div><h2 id="activity-power-title">Potencia FIT</h2><p>Muestras medidas por el dispositivo; Connect IQ no está disponible mientras el gateway no exponga sus metadatos originales.</p></div>{power?.loaded_at ? <span>Consultada {new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(power.loaded_at))} UTC</span> : null}</div>
         {powerError === "1" ? <p className="detail-alert" role="alert">No se pudo completar la lectura FIT. La caché anterior permanece disponible; inténtalo de nuevo más tarde.</p> : null}
         {!power ? <p className="detail-callout">La serie de potencia no está disponible mientras la API no responda.</p> : null}
         {power?.status === "unloaded" ? <div className="detail-callout"><p>La potencia FIT todavía no se ha consultado para esta actividad. El archivo original se analiza en memoria; solo se guardan muestras de potencia identificadas.</p><form action={loadActivityPower}><input type="hidden" name="activity_id" value={id} /><button type="submit">Consultar potencia FIT</button></form></div> : null}
-        {power?.status === "empty" ? <div className="detail-callout"><p>El FIT no contiene muestras de potencia identificadas. Si usaste Connect IQ, todavía puede faltar el mapeo confirmado de su campo.</p></div> : null}
+        {power?.status === "empty" ? <div className="detail-callout"><p>El FIT no contiene muestras de potencia estándar identificables. La potencia Connect IQ no se analiza en esta versión.</p></div> : null}
         {power?.status === "loaded" ? <PowerSeries power={power} /> : null}
       </section> : null}
       <p className="detail-note">Solo se muestran campos presentes en los datos recibidos. Algunas métricas dependen del dispositivo y de los sensores usados.</p>

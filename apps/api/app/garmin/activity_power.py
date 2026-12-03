@@ -53,35 +53,18 @@ def empty_power_result(fields: tuple[PowerField, ...]) -> dict[str, Any]:
 
 
 def configured_fields(raw: str | None) -> tuple[PowerField, ...]:
-    """Explicit Connect IQ mappings supplied after inspecting sanitized metadata."""
-    if not raw:
-        return (STANDARD_POWER,)
-    try:
-        items = json.loads(raw)
-    except json.JSONDecodeError as exc:
-        raise ValueError("GARMIN_CONNECT_IQ_POWER_FIELDS debe ser JSON válido") from exc
-    if not isinstance(items, list) or len(items) > 8:
-        raise ValueError("GARMIN_CONNECT_IQ_POWER_FIELDS debe ser una lista de máximo 8 campos")
-    fields = [STANDARD_POWER]
-    for item in items:
-        if not isinstance(item, dict) or set(item) != {"name", "definition_number", "units"}:
-            raise ValueError("Cada campo Connect IQ requiere name, definition_number y units")
-        name, number, units = item["name"], item["definition_number"], item["units"]
-        if (
-            not isinstance(name, str) or not 1 <= len(name) <= 80
-            or not name.isascii() or not all(c.isalnum() or c in "_ -" for c in name)
-            or not isinstance(number, int) or isinstance(number, bool) or not 0 <= number <= 255
-            or units not in ("watts", "W")
-        ):
-            raise ValueError("Identificador o unidad Connect IQ inválidos")
-        spec = PowerField(name, number, units, "connect_iq")
-        if spec == STANDARD_POWER or any(
-            existing.name == name and existing.definition_number == number and existing.units == units
-            for existing in fields
-        ):
-            raise ValueError("Campo de potencia duplicado")
-        fields.append(spec)
-    return tuple(fields)
+    """Return only standard FIT power until Connect IQ metadata is available.
+
+    The pinned MCP response omits developer_data_index and application_id, so
+    accepting configured names/units here cannot identify a Connect IQ field
+    safely. Keep the environment variable reserved to fail closed for old configs.
+    """
+    if raw and raw.strip():
+        raise ValueError(
+            "Los campos Connect IQ están deshabilitados hasta recibir metadatos "
+            "FIT originales (application_id, developer_data_index y número de campo)"
+        )
+    return (STANDARD_POWER,)
 
 
 def _timestamp(value: Any) -> datetime | None:

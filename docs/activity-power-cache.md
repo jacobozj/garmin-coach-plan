@@ -12,13 +12,11 @@ La cobertura es **muestras válidas / registros `record`**; no representa porcen
 
 ## Identificación de campos
 
-El único campo estándar activo por defecto es el `record.power` del perfil FIT: número de definición 7 y unidad `watts`, comprobados en el perfil fitparse instalado. Un campo Connect IQ solo se acepta cuando se configura **exactamente** nombre, número y unidad mediante `GARMIN_CONNECT_IQ_POWER_FIELDS`, una lista JSON de hasta ocho objetos. Ejemplo de forma, no un mapeo real:
+El único campo activo es el estándar `record.power` del perfil FIT: número de definición 7 y unidad `watts`. Connect IQ está deshabilitado. `GARMIN_CONNECT_IQ_POWER_FIELDS` se conserva solo para detectar configuraciones antiguas y la API falla al iniciar si contiene un mapeo, evitando que el nombre, número y unidad se traten como identificadores suficientes.
 
-```json
-[{"name":"nombre_confirmado","definition_number":42,"units":"watts"}]
-```
+FIT 2.0 requiere identificar el campo Connect IQ por `developer_data_index` más `field_definition_number`, y asociarlo con el `application_id` del mensaje `developer_data_id`. El SHA fijado (`a2ca5fcac34524b83814fe2fcf3d479f8a75983f`) no ofrece una ruta segura para hacerlo desde el gateway actual: `get_activity_fit_messages` descarga el archivo en memoria, pero serializa solo nombre, valor, unidad y número de definición mediante `fitparse`, y descarta los bytes. `download_activity_file` sí escribe un archivo local, por lo que no se habilita. `garminconnect==0.3.2` tiene `download_activity(..., ORIGINAL)` que retorna bytes, pero solo está disponible dentro del proceso del servidor; no es parte del contrato MCP que consume esta aplicación. Crear un segundo cliente Garmin desde la app requeriría coordinar autenticación y sesión fuera del gateway actual, sin contrato verificado.
 
-El ejemplo demo `synthetic_ci_power`/42/`watts` es ficticio y se activa solo en modo demo. Antes de configurar un campo real se requiere una inspección autorizada de metadatos saneados del FIT de esa actividad; no copiar FIT ni valores personales a issues, logs o fixtures. Múltiples campos identificados en un mismo registro se consideran ambiguos y se excluyen. Los nombres y unidades reales de Connect IQ siguen sin verificarse.
+La integración de `garmin-fit-sdk` queda pendiente hasta que exista una ruta de bytes en memoria verificable, con límites de tamaño, tiempo y memoria y manejo explícito de errores. El extractor debe leer `developer_data_id`/`field_description` desde el archivo FIT original, sin asumir índices fijos ni seleccionar solo por nombre/unidad; persistirá únicamente muestras después de filtrar ubicación y campos no permitidos. No se ha hecho una lectura Garmin real. Los identificadores de CyclingDF4 2 requieren validar una actividad real mediante autorización concreta del usuario.
 
 ## Operación y reversión
 

@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.app.garmin.activity_power import (
-    PAGE_LIMIT, PowerCollector, PowerField, STANDARD_POWER, configured_fields,
+    PAGE_LIMIT, PowerCollector, STANDARD_POWER, configured_fields,
 )
 from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.garmin.gateway import GarminUnavailable
@@ -29,7 +29,7 @@ def test_synthetic_fit_examples_are_explicit_and_location_never_persists():
     fixture = json.loads((ROOT / "fixtures/activity_fit_power_examples.json").read_text(encoding="utf-8"))
     assert fixture["synthetic"] is True
     gateway = DemoGarminGateway()
-    collector = PowerCollector("demo-101", (STANDARD_POWER, PowerField("synthetic_ci_power", 42, "watts", "connect_iq")))
+    collector = PowerCollector("demo-101", (STANDARD_POWER,))
     page = asyncio.run(gateway.get_activity_fit_records("demo-101", 0, PAGE_LIMIT))
     assert collector.add_page(page) is None
     result = collector.result()
@@ -40,30 +40,13 @@ def test_synthetic_fit_examples_are_explicit_and_location_never_persists():
     assert result["samples"][2]["watts"] == 0
     assert result["samples"][0]["unit"] == "watts"
     assert result["sample_frequency_hz"] == 1
-    assert all(sample["source"] == "connect_iq" for sample in result["samples"])
+    assert all(sample["source"] == "fit_standard" for sample in result["samples"])
     assert "position" not in json.dumps(result)
 
 
-@pytest.mark.parametrize("mapping", [
-    '[{"name":"iq_power","definition_number":42,"units":"watts"}]',
-    '[{"name":"iq_power","definition_number":42,"units":"W"}]',
-])
-def test_connect_iq_mapping_requires_exact_name_number_and_unit(mapping):
-    configured = configured_fields(mapping)
-    assert configured[0] == STANDARD_POWER
-    assert configured[1].source == "connect_iq"
-    collector = PowerCollector("123", configured)
-    payload = asyncio.run(DemoGarminGateway().get_activity_fit_records("demo-101", 0, PAGE_LIMIT))
-    payload["activity_id"] = "123"
-    for message in payload["messages"]:
-        message["fields"][1]["name"] = "iq_power"
-        message["fields"][1]["units"] = configured[1].units
-    collector.add_page(payload)
-    assert collector.result()["sample_count"] == 4
-    payload["messages"][0]["fields"][1]["definition_number"] = 43
-    other = PowerCollector("123", configured)
-    other.add_page(payload)
-    assert other.result()["sample_count"] == 3
+def test_connect_iq_mapping_fails_closed_without_original_fit_metadata():
+    with pytest.raises(ValueError, match="metadatos FIT originales"):
+        configured_fields('[{"name":"iq_power","definition_number":42,"units":"watts"}]')
 
 
 @pytest.mark.parametrize("raw", [
@@ -104,7 +87,7 @@ def test_unknown_duplicate_and_ununitized_fields_are_excluded():
     page["messages"][1]["fields"][1]["units"] = None
     page["messages"][2]["fields"].append(dict(page["messages"][2]["fields"][1]))
     page["messages"][3]["fields"][1]["value"] = float("nan")
-    collector = PowerCollector("demo-101", (PowerField("synthetic_ci_power", 42, "watts", "connect_iq"),))
+    collector = PowerCollector("demo-101", (STANDARD_POWER,))
     collector.add_page(page)
     result = collector.result()
     assert result["sample_count"] == 0
@@ -213,7 +196,7 @@ def test_power_endpoint_caches_curated_samples_and_retryable_failure(tmp_path):
     assert loaded.status_code == 200
     assert loaded.json()["status"] == "loaded"
     assert loaded.json()["summary"]["sample_count"] == 4
-    assert loaded.json()["samples"][0]["field_name"] == "synthetic_ci_power"
+    assert loaded.json()["samples"][0]["field_name"] == "power"
     assert "position" not in loaded.text
     assert client.post("/api/activities/demo-101/power-sync").json() == loaded.json()
     assert gateway.calls == 2
@@ -277,7 +260,7 @@ def test_absent_power_is_empty_not_zero(tmp_path):
     assert client.post("/api/activities/demo-104/power-sync").json() == empty
 
 
-def test_new_explicit_mapping_invalidates_only_power_cache(monkeypatch, tmp_path):
+def test_connect_iq_mapping_is_rejected_without_invalidating_other_caches(monkeypatch, tmp_path):
     class CountingGateway(DemoGarminGateway):
         calls = 0
 
@@ -295,8 +278,6 @@ def test_new_explicit_mapping_invalidates_only_power_cache(monkeypatch, tmp_path
     assert client.post("/api/activities/demo-101/detail-sync").json()["activity"]["detail_status"] == "loaded"
     assert gateway.calls == 1
     monkeypatch.setenv("GARMIN_CONNECT_IQ_POWER_FIELDS", '[{"name":"other_iq","definition_number":43,"units":"W"}]')
-    remapped = TestClient(create_app(gateway, sessions))
-    assert remapped.get("/api/activities/demo-101/power").json()["status"] == "unloaded"
-    assert remapped.get("/api/activities/demo-101").json()["activity"]["detail_status"] == "loaded"
-    assert remapped.post("/api/activities/demo-101/power-sync").json()["status"] == "loaded"
-    assert gateway.calls == 2
+    with pytest.raises(ValueError, match="metadatos FIT originales"):
+        create_app(gateway, sessions)
+    assert gateway.calls == 1

@@ -16,7 +16,7 @@ El FIT original puede diferir de ediciones hechas después en Garmin Connect; up
 
 ## Estado de producto y cobertura por disciplina
 
-La aplicación integra solo la serie de **potencia FIT para ciclismo** del issue #25. `GarminGateway` expone páginas `record` mediante `get_activity_fit_messages` y SQLite guarda únicamente muestras de potencia identificadas. Otras series temporales siguen no disponibles. Las vueltas son agregados por intervalo y no equivalen a una serie temporal. La UI no infiere muestras interpolando esos agregados ni promete una gráfica porque `has_splits` sea verdadero.
+La aplicación integra solo la serie de **potencia estándar FIT para ciclismo** del issue #25. `GarminGateway` expone páginas `record` mediante `get_activity_fit_messages` y SQLite guarda únicamente muestras estándar identificadas. Connect IQ y otras series temporales siguen no disponibles porque el MCP no entrega los bytes FIT ni todos los metadatos de desarrollador. Las vueltas son agregados por intervalo y no equivalen a una serie temporal. La UI no infiere muestras interpolando esos agregados ni promete una gráfica porque `has_splits` sea verdadero.
 
 | Disciplina | Evidencia en el SHA | Contrato que puede prometer hoy |
 |---|---|---|
@@ -37,4 +37,4 @@ La fuente visible de una futura serie deberá ser **FIT original del dispositivo
 5. Exponer por métrica `status` (`unavailable`, `unloaded`, `loaded`, `empty`), `sample_count`, rango temporal y cobertura. Un fallo queda reintentable y no se convierte en `empty`.
 6. Usar fixtures sintéticas separadas por disciplina para presencia parcial, ausencia de sensores, páginas vacías, paginación repetida y campos de ubicación descartados. Una prueba real futura solo confirma disponibilidad para esa actividad/dispositivo, no cobertura universal.
 
-El issue #25 implementa una **primera serie acotada de potencia para ciclismo** conforme a estos límites. Véase [caché de potencia FIT](activity-power-cache.md). Las series de pulso, cadencia, ritmo, elevación, mapa y disciplinas no ciclistas siguen no disponibles; el criterio general de series de la fase 2 y el issue #14 permanecen abiertos.
+El issue #25 implementa una **primera serie acotada de potencia estándar para ciclismo** conforme a estos límites. Véase [caché de potencia FIT](activity-power-cache.md). Connect IQ y las series de pulso, cadencia, ritmo, elevación, mapa y disciplinas no ciclistas siguen no disponibles; el criterio general de series de la fase 2 y el issue #14 permanecen abiertos.
