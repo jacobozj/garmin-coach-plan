@@ -9,7 +9,8 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .persistence.models import Activity, PlannedSession, PlannedSessionRevision, TrainingPlan
+from .persistence.models import Activity, PlannedExercise, PlannedSession, PlannedSessionRevision, TrainingPlan
+from .planned_exercises import ExerciseCreate, ExerciseReorder, ExerciseUpdate
 from .training_plan import PlanCreate, PlannedSessionCreate, PlannedSessionUpdate, PlanUpdate
 
 
@@ -35,6 +36,23 @@ def _session_dict(row: PlannedSession) -> dict:
         "created_at": _utc_iso(row.created_at),
         "updated_at": _utc_iso(row.updated_at),
     }
+
+
+def _exercise_dict(row: PlannedExercise) -> dict:
+    return {
+        "id": row.id, "session_id": row.session_id, "ordinal": row.ordinal,
+        "name": row.name, "body_region": row.body_region, "instructions": row.instructions,
+        "sets": row.sets, "repetitions": row.repetitions, "load_kg": row.load_kg,
+        "duration_seconds": row.duration_seconds, "rest_seconds": row.rest_seconds,
+        "source": row.source, "created_at": _utc_iso(row.created_at), "updated_at": _utc_iso(row.updated_at),
+    }
+
+
+def _exercise_session(db: Session, account_id: str, plan_id: str, session_id: str) -> PlannedSession:
+    session = _owned_session(db, account_id, plan_id, session_id)
+    if session.sport not in {"strength", "mobility"}:
+        raise HTTPException(status_code=409, detail="Los ejercicios locales solo aplican a fuerza y movilidad")
+    return session
 
 
 def _plan_dict(row: TrainingPlan, session_count: int | None = None) -> dict:
@@ -288,5 +306,103 @@ def create_planning_router(
                 "revisions": [{"revision": row.revision, "changed_at": _utc_iso(row.changed_at), "snapshot": row.snapshot_json} for row in rows],
                 "current": _session_dict(current) if current else None,
             }
+
+    @router.get("/{plan_id}/sessions/{session_id}/exercises")
+    def list_exercises(plan_id: str, session_id: str) -> dict:
+        with sessions() as db:
+            _exercise_session(db, account_id, plan_id, session_id)
+            rows = db.scalars(select(PlannedExercise).where(
+                PlannedExercise.account_id == account_id,
+                PlannedExercise.session_id == session_id,
+            ).order_by(PlannedExercise.ordinal, PlannedExercise.created_at, PlannedExercise.id)).all()
+            return {"timezone": zone.key, "session_id": session_id, "exercises": [_exercise_dict(row) for row in rows]}
+
+    @router.post("/{plan_id}/sessions/{session_id}/exercises", status_code=201)
+    def create_exercise(plan_id: str, session_id: str, payload: ExerciseCreate) -> dict:
+        now = datetime.now(timezone.utc)
+        values = payload.model_dump(exclude={"ordinal"})
+        with sessions.begin() as db:
+            _exercise_session(db, account_id, plan_id, session_id)
+            count = db.scalar(select(func.count(PlannedExercise.id)).where(
+                PlannedExercise.account_id == account_id, PlannedExercise.session_id == session_id,
+            )) or 0
+            ordinal = payload.ordinal if payload.ordinal is not None else count
+            duplicate = db.scalar(select(PlannedExercise.id).where(
+                PlannedExercise.account_id == account_id, PlannedExercise.session_id == session_id,
+                PlannedExercise.ordinal == ordinal,
+            ))
+            if duplicate is not None:
+                raise HTTPException(status_code=409, detail="Ya existe un ejercicio en esa posición")
+            row = PlannedExercise(
+                id=str(uuid4()), account_id=account_id, session_id=session_id, ordinal=ordinal,
+                source="manual", created_at=now, updated_at=now, **values,
+            )
+            db.add(row)
+        return {"timezone": zone.key, "exercise": _exercise_dict(row)}
+
+    @router.get("/{plan_id}/sessions/{session_id}/exercises/{exercise_id}")
+    def get_exercise(plan_id: str, session_id: str, exercise_id: str) -> dict:
+        with sessions() as db:
+            _exercise_session(db, account_id, plan_id, session_id)
+            row = db.scalar(select(PlannedExercise).where(
+                PlannedExercise.id == exercise_id, PlannedExercise.account_id == account_id,
+                PlannedExercise.session_id == session_id,
+            ))
+            if row is None:
+                raise HTTPException(status_code=404, detail="Ejercicio no encontrado")
+            return {"timezone": zone.key, "exercise": _exercise_dict(row)}
+
+    @router.patch("/{plan_id}/sessions/{session_id}/exercises/{exercise_id}")
+    def update_exercise(plan_id: str, session_id: str, exercise_id: str, payload: ExerciseUpdate) -> dict:
+        with sessions.begin() as db:
+            _exercise_session(db, account_id, plan_id, session_id)
+            row = db.scalar(select(PlannedExercise).where(
+                PlannedExercise.id == exercise_id, PlannedExercise.account_id == account_id,
+                PlannedExercise.session_id == session_id,
+            ))
+            if row is None:
+                raise HTTPException(status_code=404, detail="Ejercicio no encontrado")
+            changes = payload.model_dump(exclude_unset=True)
+            if "ordinal" in changes and changes["ordinal"] is not None:
+                duplicate = db.scalar(select(PlannedExercise.id).where(
+                    PlannedExercise.account_id == account_id, PlannedExercise.session_id == session_id,
+                    PlannedExercise.ordinal == changes["ordinal"], PlannedExercise.id != exercise_id,
+                ))
+                if duplicate is not None:
+                    raise HTTPException(status_code=409, detail="Ya existe un ejercicio en esa posición")
+            for field, value in changes.items():
+                setattr(row, field, value)
+            row.updated_at = datetime.now(timezone.utc)
+        return {"timezone": zone.key, "exercise": _exercise_dict(row)}
+
+    @router.delete("/{plan_id}/sessions/{session_id}/exercises/{exercise_id}")
+    def delete_exercise(plan_id: str, session_id: str, exercise_id: str) -> dict:
+        with sessions.begin() as db:
+            _exercise_session(db, account_id, plan_id, session_id)
+            row = db.scalar(select(PlannedExercise).where(
+                PlannedExercise.id == exercise_id, PlannedExercise.account_id == account_id,
+                PlannedExercise.session_id == session_id,
+            ))
+            if row is None:
+                raise HTTPException(status_code=404, detail="Ejercicio no encontrado")
+            db.delete(row)
+        return {"deleted": exercise_id, "external_effect": False}
+
+    @router.put("/{plan_id}/sessions/{session_id}/exercises/reorder")
+    def reorder_exercises(plan_id: str, session_id: str, payload: ExerciseReorder) -> dict:
+        with sessions.begin() as db:
+            _exercise_session(db, account_id, plan_id, session_id)
+            rows = db.scalars(select(PlannedExercise).where(
+                PlannedExercise.account_id == account_id, PlannedExercise.session_id == session_id,
+            )).all()
+            by_id = {row.id: row for row in rows}
+            if set(payload.exercise_ids) != set(by_id):
+                raise HTTPException(status_code=422, detail="Incluye cada ejercicio de la sesión exactamente una vez")
+            now = datetime.now(timezone.utc)
+            for ordinal, exercise_id in enumerate(payload.exercise_ids):
+                by_id[exercise_id].ordinal = ordinal
+                by_id[exercise_id].updated_at = now
+            ordered = [by_id[exercise_id] for exercise_id in payload.exercise_ids]
+        return {"timezone": zone.key, "session_id": session_id, "exercises": [_exercise_dict(row) for row in ordered]}
 
     return router

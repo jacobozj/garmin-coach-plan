@@ -195,6 +195,21 @@ export type TrainingPlan = {
 export type TrainingPlanPage = { timezone: string; plans: TrainingPlan[] };
 export type TrainingPlanResponse = { timezone: string; plan: TrainingPlan; sessions: PlannedSession[] };
 export type TrainingPlanCreated = { timezone: string; plan: TrainingPlan };
+export type PlannedExercise = {
+  id: string;
+  session_id: string;
+  ordinal: number;
+  name: string;
+  body_region: string | null;
+  instructions: string | null;
+  sets: number | null;
+  repetitions: number | null;
+  load_kg: number | null;
+  duration_seconds: number | null;
+  rest_seconds: number | null;
+  source: "manual";
+};
+export type PlannedExerciseList = { timezone: string; session_id: string; exercises: PlannedExercise[] };
 
 const base = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
 
