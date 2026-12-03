@@ -1,11 +1,12 @@
 """Local structured workout authoring and deterministic preview; no Garmin calls."""
 
 from datetime import datetime, timezone
+import re
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -34,19 +35,22 @@ class WorkoutTarget(BaseModel):
 class WorkoutStep(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["warmup", "interval", "recovery", "cooldown", "open", "repeat"]
-    duration_type: Literal["seconds", "meters"] | None = None
+    duration_type: Literal["seconds", "meters", "repetitions"] | None = None
     duration_value: float | None = Field(default=None, gt=0)
     repeat_count: int | None = Field(default=None, ge=2, le=100)
     steps: list["WorkoutStep"] = Field(default_factory=list, max_length=100)
     target: WorkoutTarget | None = None
     notes: str | None = Field(default=None, max_length=500)
+    category: str | None = Field(default=None, min_length=1, max_length=40)
+    exercise_name: str | None = Field(default=None, min_length=1, max_length=80)
 
     @model_validator(mode="after")
     def valid_step(self):
         if self.kind == "repeat":
             if self.repeat_count is None or not self.steps:
                 raise ValueError("Un bloque repeat requiere repeat_count y al menos un paso")
-            if self.duration_type is not None or self.duration_value is not None or self.target is not None:
+            if (self.duration_type is not None or self.duration_value is not None or self.target is not None
+                    or self.category is not None or self.exercise_name is not None):
                 raise ValueError("El bloque repeat no lleva duración ni objetivo propios")
         else:
             if self.repeat_count is not None or self.steps:
@@ -54,7 +58,7 @@ class WorkoutStep(BaseModel):
             if (self.duration_type is None) != (self.duration_value is None):
                 raise ValueError("duration_type y duration_value deben indicarse juntos")
             if self.kind != "open" and self.duration_type is None:
-                raise ValueError("Este paso requiere duración en segundos o metros")
+                raise ValueError("Este paso requiere duración en segundos, metros o repeticiones")
             if self.kind == "open" and self.duration_type is None and self.target is None and not self.notes:
                 raise ValueError("Un paso abierto requiere objetivo, duración o nota")
         return self
@@ -68,6 +72,28 @@ class WorkoutInput(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     sport: Sport
     steps: list[WorkoutStep] = Field(min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def validate_strength_metadata(self):
+        def visit(steps: list[WorkoutStep], path: str = "steps") -> list[str]:
+            errors = []
+            for index, step in enumerate(steps):
+                step_path = f"{path}[{index}]"
+                if step.kind == "repeat":
+                    errors.extend(visit(step.steps, f"{step_path}.steps"))
+                    continue
+                for field, value in (("category", step.category), ("exercise_name", step.exercise_name)):
+                    if value is not None and not re.fullmatch(r"[A-Z][A-Z0-9_]*", value):
+                        errors.append(f"{step_path}.{field} debe usar MAYÚSCULAS_Y_GUIONES_BAJOS")
+                if self.sport == "strength" and step.kind == "interval" and (not step.category or not step.exercise_name):
+                    errors.append(f"{step_path} requiere category y exercise_name para fuerza")
+                elif self.sport != "strength" and (step.category or step.exercise_name):
+                    errors.append(f"{step_path} solo admite category y exercise_name en fuerza")
+            return errors
+        errors = visit(self.steps)
+        if errors:
+            raise ValueError("; ".join(errors))
+        return self
 
 
 def _snapshot(row: Workout) -> dict:
@@ -122,9 +148,6 @@ def _garmin_preview(name: str, sport: str, steps: list[dict]) -> tuple[dict | No
     """Build a local Garmin DTO preview for the audited subset; never call MCP."""
     issues: list[dict] = []
     sport_id, sport_key = SPORT_TYPES[sport]
-    if sport == "strength":
-        issues.append({"code": "unsupported_strength_definition", "path": "sport",
-                       "message": "El contrato Garmin de fuerza requiere categoría y ejercicio por paso, campos que aún no admite el editor."})
     order = 0
 
     def map_steps(nodes: list[dict], path: str) -> list[dict]:
@@ -145,16 +168,24 @@ def _garmin_preview(name: str, sport: str, steps: list[dict]) -> tuple[dict | No
                 issues.append({"code": "unsupported_open_step", "path": step_path,
                                "message": "El contrato auditado no define un paso abierto sin condición final."})
                 continue
-            if sport == "strength":
-                continue
             step_id, step_key = STEP_TYPES[step["kind"]]
-            condition = (2, "time") if step["duration_type"] == "seconds" else (3, "distance")
+            condition = {"seconds": (2, "time"), "meters": (3, "distance"),
+                         "repetitions": (10, "reps")}[step["duration_type"]]
+            if sport == "strength" and step["kind"] == "recovery":
+                step_id, step_key = 5, "rest"
             dto = {"type": "ExecutableStepDTO", "stepOrder": order,
                    "stepType": {"stepTypeId": step_id, "stepTypeKey": step_key},
                    "endCondition": {"conditionTypeId": condition[0], "conditionTypeKey": condition[1]},
                    "endConditionValue": float(step["duration_value"])}
             if step.get("notes"):
                 dto["description"] = step["notes"]
+            if sport == "strength" and step["kind"] == "interval":
+                if not step.get("category") or not step.get("exercise_name"):
+                    issues.append({"code": "missing_strength_exercise", "path": step_path,
+                                   "message": "Garmin requiere category y exercise_name en cada ejercicio de fuerza."})
+                    continue
+                dto["category"] = step["category"]
+                dto["exerciseName"] = step["exercise_name"]
             target = step.get("target")
             if not target:
                 dto["targetType"] = {"workoutTargetTypeId": 1, "workoutTargetTypeKey": "no.target"}
@@ -162,7 +193,6 @@ def _garmin_preview(name: str, sport: str, steps: list[dict]) -> tuple[dict | No
                 dto["targetType"] = {"workoutTargetTypeId": 4, "workoutTargetTypeKey": "heart.rate.zone"}
                 dto["targetValueOne"], dto["targetValueTwo"] = target["minimum"], target["maximum"]
             elif target["type"] == "heart_rate_zone":
-                import re
                 match = re.fullmatch(r"(?:z|zone\s*)?([1-5])", target["zone_name"].strip(), re.IGNORECASE)
                 if not match:
                     issues.append({"code": "unsupported_zone_name", "path": step_path + ".target.zone_name",
@@ -212,6 +242,9 @@ def _duration_preview(steps: list[dict], path: str = "steps") -> tuple[int, list
         elif step.get("duration_type") == "meters":
             flags.append({"code": "duration_unknown", "path": step_path,
                           "message": "La distancia está definida, pero falta ritmo/velocidad para estimar el tiempo."})
+        elif step.get("duration_type") == "repetitions":
+            flags.append({"code": "duration_unknown", "path": step_path,
+                          "message": "Las repeticiones están definidas, pero no la duración de cada una."})
         if step["kind"] == "open":
             flags.append({"code": "open_step", "path": step_path,
                           "message": "Paso abierto: su duración real depende del usuario."})

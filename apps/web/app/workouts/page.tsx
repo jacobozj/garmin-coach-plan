@@ -4,7 +4,7 @@ import { apiFetch } from "../api";
 
 export const dynamic = "force-dynamic";
 
-type Step = { kind: string; duration_type?: "seconds" | "meters" | null; duration_value?: number | null; repeat_count?: number | null; steps?: Step[]; target?: Record<string, unknown> | null; notes?: string | null };
+type Step = { kind: string; duration_type?: "seconds" | "meters" | "repetitions" | null; duration_value?: number | null; repeat_count?: number | null; steps?: Step[]; target?: Record<string, unknown> | null; notes?: string | null; category?: string | null; exercise_name?: string | null };
 type Workout = { id: string; name: string; sport: string; steps: Step[]; revision: number; updated_at: string };
 type Preview = { revision: number; valid: boolean; issues: { path: string; message: string }[]; flags: { code: string; path: string; message: string }[]; known_duration_seconds: number; duration_complete: boolean; garmin_translation: string; garmin_dto_preview: Record<string, unknown> | null; external_effect: boolean };
 const sports = [["road_cycling", "Ciclismo de ruta"], ["mountain_biking", "MTB"], ["running", "Running"], ["strength", "Fuerza"], ["mobility", "Movilidad"]];
@@ -15,6 +15,7 @@ function flattenSteps(steps: Step[], prefix = ""): { key: string; label: string;
     const key = prefix ? `${prefix}.${index + 1}` : String(index + 1);
     const detail = step.duration_type === "seconds" ? `${Math.round(step.duration_value ?? 0)} s`
       : step.duration_type === "meters" ? `${step.duration_value} m · tiempo sin estimar`
+        : step.duration_type === "repetitions" ? `${step.duration_value} repeticiones · tiempo sin estimar`
         : step.kind === "open" ? "Paso abierto" : step.kind === "repeat" ? `${step.repeat_count} repeticiones` : "Sin duración";
     const own = [{ key, label: step.kind === "repeat" ? `Bloque ${key}` : step.kind, detail, depth: key.split(".").length - 1 }];
     return step.kind === "repeat" ? [...own, ...flattenSteps(step.steps ?? [], key)] : own;
@@ -44,7 +45,7 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
             <label>Nombre<input name="name" required maxLength={120} defaultValue={selected?.name ?? ""} placeholder="Ej. 4 × 4 min a umbral" /></label>
             <label>Disciplina<select name="sport" defaultValue={selected?.sport ?? "running"}>{sports.map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
             <label>Pasos estructurados <span>JSON editable · segundos o metros</span><textarea name="steps_json" required spellCheck={false} defaultValue={JSON.stringify(steps, null, 2)} /></label>
-            <p className="workout-hint">Tipos: warmup, interval, recovery, cooldown, open y repeat. Los bloques repeat contienen <code>repeat_count</code> y <code>steps</code>. Los objetivos aceptan potencia, FC, ritmo, cadencia y zonas declaradas.</p>
+            <p className="workout-hint">Tipos: warmup, interval, recovery, cooldown, open y repeat. La duración usa segundos o metros; fuerza también admite repeticiones y requiere <code>category</code> y <code>exercise_name</code> Garmin por ejercicio. Los bloques repeat contienen <code>repeat_count</code> y <code>steps</code>.</p>
             <div className="workout-actions"><button type="submit">{selected ? "Guardar revisión" : "Crear workout"}</button></div>
           </form>
           {selected ? <form action={deleteWorkout} className="workout-delete-form"><input type="hidden" name="workout_id" value={selected.id} /><button className="workout-delete" type="submit">Eliminar workout</button></form> : null}

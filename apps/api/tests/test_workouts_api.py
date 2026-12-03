@@ -81,7 +81,7 @@ def test_workout_preview_builds_audited_garmin_dto_without_external_effect(tmp_p
     assert group["workoutSteps"][1]["targetValueOne"] == 110
 
 
-def test_workout_preview_marks_unmapped_targets_and_strength_metadata(tmp_path, monkeypatch):
+def test_workout_preview_marks_unmapped_targets_and_maps_strength_metadata(tmp_path, monkeypatch):
     client = make_client(tmp_path, monkeypatch)
     cadence = client.post("/api/workouts", json={"name": "Cadencia", "sport": "road_cycling", "steps": [
         {"kind": "interval", "duration_type": "seconds", "duration_value": 60,
@@ -92,12 +92,26 @@ def test_workout_preview_marks_unmapped_targets_and_strength_metadata(tmp_path, 
     assert cadence_preview["issues"][0]["code"] == "unsupported_target"
     assert cadence_preview["garmin_dto_preview"] is None
 
-    strength = client.post("/api/workouts", json={"name": "Sentadillas", "sport": "strength", "steps": [
-        {"kind": "interval", "duration_type": "seconds", "duration_value": 30},
+    assert client.post("/api/workouts", json={"name": "Fuerza sin ejercicio", "sport": "strength", "steps": [
+        {"kind": "interval", "duration_type": "repetitions", "duration_value": 10},
+    ]}).status_code == 422
+    strength_response = client.post("/api/workouts", json={"name": "Sentadillas", "sport": "strength", "steps": [
+        {"kind": "interval", "duration_type": "repetitions", "duration_value": 10,
+         "category": "SQUAT", "exercise_name": "BARBELL_SQUAT"},
     ]}).json()["workout"]
-    strength_preview = client.get(f"/api/workouts/{strength['id']}/preview").json()
-    assert strength_preview["garmin_translation"] == "blocked"
-    assert strength_preview["issues"][0]["code"] == "unsupported_strength_definition"
+    strength_preview = client.get(f"/api/workouts/{strength_response['id']}/preview").json()
+    strength_dto = strength_preview["garmin_dto_preview"]
+    assert strength_preview["garmin_translation"] == "preview_ready"
+    assert strength_dto["sportType"] == {"sportTypeId": 5, "sportTypeKey": "strength_training"}
+    exercise = strength_dto["workoutSegments"][0]["workoutSteps"][0]
+    assert exercise["category"] == "SQUAT" and exercise["exerciseName"] == "BARBELL_SQUAT"
+    assert exercise["endCondition"] == {"conditionTypeId": 10, "conditionTypeKey": "reps"}
+
+    mobility = client.post("/api/workouts", json={"name": "Movilidad", "sport": "mobility", "steps": [
+        {"kind": "interval", "duration_type": "seconds", "duration_value": 120},
+    ]}).json()["workout"]
+    mobility_preview = client.get(f"/api/workouts/{mobility['id']}/preview").json()
+    assert mobility_preview["garmin_dto_preview"]["sportType"] == {"sportTypeId": 11, "sportTypeKey": "mobility"}
 
 
 def test_workout_rejects_implicit_units_and_invalid_repeat_tree(tmp_path, monkeypatch):
