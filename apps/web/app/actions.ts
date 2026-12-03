@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { createHash } from "node:crypto";
 import { apiFetch, type AthleteProfile, type AthleteProfileResponse, type ProfileSport, type SyncJob, type TrainingPlanCreated, type TrainingZone } from "./api";
 
 export async function startSync() {
@@ -190,6 +191,39 @@ export async function deleteWorkout(formData: FormData) {
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error) throw error;
     redirect(`/workouts?workout=${encodeURIComponent(id)}&error=delete`);
+  }
+}
+
+export async function simulateWorkoutPublication(formData: FormData) {
+  const id = String(formData.get("workout_id") ?? "");
+  const revision = Number(formData.get("revision"));
+  const calendarDate = String(formData.get("calendar_date") ?? "") || null;
+  const deviceId = String(formData.get("device_id") ?? "") || null;
+  const suffix = `workout=${encodeURIComponent(id)}`;
+  if (formData.get("confirm") !== "yes") redirect(`/workouts?${suffix}&error=confirm`);
+  const idempotencyKey = createHash("sha256").update([id, revision, calendarDate ?? "", deviceId ?? ""].join("\0")).digest("hex");
+  try {
+    const result = await apiFetch<{ id: string }>(`/api/workouts/${encodeURIComponent(id)}/publish`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true, revision, preview_hash: formData.get("preview_hash"),
+        idempotency_key: idempotencyKey, calendar_date: calendarDate, device_id: deviceId }),
+    });
+    redirect(`/workouts?${suffix}&operation=${encodeURIComponent(result.id)}`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect(`/workouts?${suffix}&error=publish`);
+  }
+}
+
+export async function retrySimulatedPublication(formData: FormData) {
+  const id = String(formData.get("workout_id") ?? "");
+  const operationId = String(formData.get("operation_id") ?? "");
+  try {
+    const result = await apiFetch<{ id: string }>(`/api/publications/${encodeURIComponent(operationId)}/retry`, { method: "POST" });
+    redirect(`/workouts?workout=${encodeURIComponent(id)}&operation=${encodeURIComponent(result.id)}`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect(`/workouts?workout=${encodeURIComponent(id)}&operation=${encodeURIComponent(operationId)}&error=retry`);
   }
 }
 

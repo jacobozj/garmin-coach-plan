@@ -158,6 +158,15 @@ def test_local_workouts_migration_is_reversible(monkeypatch, tmp_path):
     with sessions() as db:
         tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
         assert {"workouts", "workout_revisions"} <= tables
+    command.upgrade(config, "0013")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "workout_publications" in tables
+    command.downgrade(config, "0012")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "workout_publications" not in tables
+        assert {"workouts", "workout_revisions"} <= tables
     command.downgrade(config, "0011")
     with sessions() as db:
         tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}

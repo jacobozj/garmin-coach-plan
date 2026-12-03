@@ -11,6 +11,9 @@ Los workouts son definiciones estructuradas locales, separadas de actividades re
 - `DELETE /api/workouts/{id}`: elimina la definición y su historial local.
 - `GET /api/workouts/{id}/revisions`: devuelve snapshots anteriores.
 - `GET /api/workouts/{id}/preview`: valida localmente la definición y las bases disponibles para sus objetivos.
+- `POST /api/workouts/{id}/publish`: en modo demo solamente, crea una operación sintética tras confirmar revisión y hash exactos del preview; acepta fecha opcional y destino sintético opcional.
+- `GET /api/publications/{operation_id}`: lee estado e IDs sintéticos por paso.
+- `POST /api/publications/{operation_id}/retry`: reconcilia cada paso pendiente/incierto y continúa desde el primero incompleto.
 
 Disciplinas válidas: `road_cycling`, `mountain_biking`, `running`, `strength`, `mobility`. Los tipos de paso hoja son `warmup`, `interval`, `recovery`, `cooldown` y `open`; `repeat` contiene `repeat_count` y pasos anidados. La duración usa pareja explícita `duration_type` (`seconds` o `meters`) y `duration_value`. Pasos `open` pueden omitir duración si incluyen objetivo o nota.
 
@@ -23,5 +26,9 @@ El mapper actual admite running, ruta/MTB como cycling, fuerza y movilidad. La f
 ## Persistencia y reversión
 
 La migración `0012` crea `workouts` con su árbol de pasos JSON y `workout_revisions` con snapshots previos. Las definiciones conservan el orden del árbol; un bloque repeat es atómico. La API aplica `0012` al inicio. Antes de actualizar una base real, detener la API y realizar una copia privada. Con la API detenida, `python -m alembic downgrade 0011` elimina workouts locales e historial; no modifica planes, ejercicios, actividades o perfil.
+
+La migración `0013` añade el registro durable `workout_publications`, con hash de DTO/solicitud, clave idempotente, revisión confirmada, estados por paso, intentos e IDs sintéticos. Se crea antes de avanzar por el gateway simulado. Cada etapa usa una clave derivada estable y se reconcilia antes de repetir; un timeout queda `unknown`, un fallo de dispositivo deja el upload y la agenda intactos. La simulación devuelve `external_effect: false`; ni modo real ni `LocalMcpGarminGateway` exponen un camino de escritura. La exclusión mutua es por proceso y este flujo se ejecuta en una sola instancia local. El mock conserva sus resultados remotos en memoria y usa IDs deterministas: valida el flujo local, no garantiza reconciliación tras reiniciar un proveedor real ni idempotencia de Garmin. Antes de habilitar varios workers o publicación real se requiere coordinación durable entre procesos y reconciliación verificada del proveedor.
+
+Al revertir, ejecutar `python -m alembic downgrade 0012` para quitar solo el registro de publicaciones; `downgrade 0011` elimina después también workouts e historial local.
 
 Prueba sintética: `python -m pytest apps/api/tests/test_workouts_api.py apps/api/tests/test_demo_migration.py -q`.

@@ -22,6 +22,7 @@ from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .overview import activity_overview
 from .planning_api import create_planning_router
+from .publication_api import create_publication_router
 from .workout_api import create_workout_router
 from .persistence.database import make_session_factory
 from .persistence.models import Activity, AthleteProfile, DailyMetric, RecoverySyncJob, SyncJob
@@ -158,6 +159,7 @@ def create_app(
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
     app.include_router(create_planning_router(sessions, account_id, sync.zone))
     app.include_router(create_workout_router(sessions, account_id))
+    app.include_router(create_publication_router(sessions, account_id, gateway, mode == "demo"))
 
     @app.middleware("http")
     async def require_internal_token(request: Request, call_next):
