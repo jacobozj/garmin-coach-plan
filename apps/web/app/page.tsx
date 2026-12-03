@@ -65,7 +65,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       <header className="topbar">
         <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
         <div className="brand-name">Garmin Coach</div>
-        <nav className="topbar-nav" aria-label="Navegación principal"><Link href="/profile">Perfil y plan</Link><span className="topbar-tag">Tu espacio de entrenamiento</span></nav>
+        <nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Tu espacio de entrenamiento</span></nav>
       </header>
 
       <section className="hero" aria-labelledby="page-title">

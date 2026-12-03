@@ -21,6 +21,7 @@ from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart
 from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .overview import activity_overview
+from .planning_api import create_planning_router
 from .persistence.database import make_session_factory
 from .persistence.models import Activity, AthleteProfile, DailyMetric, RecoverySyncJob, SyncJob
 from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
@@ -154,6 +155,7 @@ def create_app(
             await gateway.close()
 
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
+    app.include_router(create_planning_router(sessions, account_id, sync.zone))
 
     @app.middleware("http")
     async def require_internal_token(request: Request, call_next):

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("guarda perfil, disponibilidad y zonas sin escribir en Garmin", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Perfil y plan" }).click();
+  await page.getByRole("link", { name: "Perfil", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Define el terreno antes del plan." })).toBeVisible();
 
   await page.getByLabel("Nombre visible").fill("Atleta demo");
