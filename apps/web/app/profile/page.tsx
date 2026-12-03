@@ -11,7 +11,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
   let result: AthleteProfileResponse | null = null;
   try { result = await apiFetch<AthleteProfileResponse>("/api/profile"); } catch { /* explicit state below */ }
   return <main className="shell profile-shell" id="main-content">
-    <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><span className="topbar-tag">Perfil y disponibilidad</span></nav></header>
+    <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/workouts">Workouts</Link><span className="topbar-tag">Perfil y disponibilidad</span></nav></header>
     <Link className="back-link" href="/">← Volver al historial</Link>
     <section className="profile-heading"><p className="section-kicker">Fase 3 · planificación local</p><h1>Define el terreno antes del plan.</h1><p>Tu disponibilidad y tus zonas ponen límites claros. Los datos que falten permanecerán vacíos.</p></section>
     {params.saved ? <p className="notice" role="status">Perfil guardado. Ya está disponible para construir el calendario.</p> : null}
