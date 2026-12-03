@@ -2,6 +2,16 @@
 
 Aplicación local para consultar Garmin Connect mediante [Taxuspt/garmin_mcp](https://github.com/Taxuspt/garmin_mcp) desde una interfaz propia. Usa Next.js para la web y FastAPI como cliente MCP por `stdio`. No requiere Docker. La interfaz inicial ofrece estado de conexión, sincronización manual y listado de actividades; el chat y el análisis avanzado vendrán después.
 
+## Iniciar la API de Python
+
+Desde PowerShell, en la raíz del proyecto y con el entorno virtual ya creado:
+
+```powershell
+.\.venv\Scripts\python -m apps.api.app.serve
+```
+
+La API queda disponible en `http://127.0.0.1:8000`; su documentación interactiva está en `http://127.0.0.1:8000/docs` y el estado básico en `http://127.0.0.1:8000/healthz`. Mantén la terminal abierta mientras uses la aplicación y presiona `Ctrl+C` para detener el servidor.
+
 ## Probar la interfaz en modo demo
 
 Requiere Python 3.12+ y Node.js 22. Abrir PowerShell en la raíz del proyecto y usar dos terminales:

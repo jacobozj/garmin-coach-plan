@@ -516,12 +516,12 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 **Salida:** historial visible y durable; repetir una sync no multiplica registros; reiniciar reanuda.
 
 ### Fase 2 — MVP visual
-- [ ] Shell responsive, mobile-first, moderno y minimalista; componentes visuales reutilizables.
-- [ ] Manifest, iconos, service worker básico y pantalla offline sin persistencia de datos privados.
-- [ ] Dashboard, listado, detalle, filtros y series disponibles para ciclismo de ruta, MTB, running, fuerza y estiramientos.
-- [ ] Recuperación básica, gráficos de tendencia y cobertura.
-- [ ] Ajustes de conexión, botón sync y tratamiento de errores.
-- [ ] Tests UI y recorrido E2E con modo demo.
+- [x] Shell responsive, mobile-first, moderno y minimalista; componentes visuales reutilizables.
+- [x] Manifest, iconos, service worker básico y pantalla offline sin persistencia de datos privados.
+- [x] Dashboard, listado, detalle, filtros y series disponibles para ciclismo de ruta, MTB, running, fuerza y estiramientos.
+- [x] Recuperación básica, gráficos de tendencia y cobertura.
+- [x] Ajustes de conexión, botón sync y tratamiento de errores.
+- [x] Tests UI y recorrido E2E con modo demo.
 **Salida:** puedo navegar por datos reales o demo claramente etiquetado en móvil/escritorio; sin depender de Garmin en cada refresh.
 
 ### Fase 3 — Planificación y Garmin write flow

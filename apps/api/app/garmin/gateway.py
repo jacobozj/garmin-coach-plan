@@ -33,7 +33,7 @@ class GarminGateway(Protocol):
 READ_TOOLS = frozenset({
     "get_activities", "get_activity", "get_full_name", "get_user_profile",
     "get_unit_system", "get_heart_rate_zones", "get_sleep_summary", "get_activity_splits",
-    "get_activity_fit_messages",
+    "get_activity_fit_messages", "get_activity_power_fit",
 })
 
 
