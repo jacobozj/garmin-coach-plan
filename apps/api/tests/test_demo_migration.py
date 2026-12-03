@@ -1,11 +1,11 @@
 from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
-from apps.api.app.persistence.models import Activity
 from apps.api.app.sync import utc_now
 
 
@@ -16,13 +16,69 @@ def test_legacy_demo_records_never_appear_as_real_garmin(monkeypatch, tmp_path):
     command.upgrade(config, "0001")
     sessions = make_session_factory(url)
     with sessions.begin() as db:
-        db.add(Activity(
-            account_id="primary", external_id="demo-101", name="Ejemplo", sport="cycling",
-            start_utc=None, local_date=None, duration_s=None, distance_m=None,
-            source_json={"id": "demo-101"}, updated_at=utc_now(),
-        ))
+        # Insert against the old physical schema, not the current ORM model.
+        db.execute(text("""
+            INSERT INTO activities (account_id, external_id, name, sport, source_json, updated_at)
+            VALUES (:account_id, :external_id, :name, :sport, :source_json, :updated_at)
+        """), {
+            "account_id": "primary", "external_id": "demo-101", "name": "Ejemplo",
+            "sport": "cycling", "source_json": '{"id": "demo-101"}', "updated_at": utc_now(),
+        })
 
     command.upgrade(config, "head")
     monkeypatch.setenv("GARMIN_MODE", "real")
     client = TestClient(create_app(DemoGarminGateway(), sessions))
     assert client.get("/api/activities").json()["total"] == 0
+    with sessions() as db:
+        assert db.execute(text("SELECT detail_loaded_at FROM activities")).scalar() is None
+        assert db.execute(text("SELECT splits_loaded_at FROM activities")).scalar() is None
+        assert db.execute(text("SELECT power_loaded_at FROM activities")).scalar() is None
+
+
+def test_power_cache_migration_is_reversible_without_losing_activity(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'power-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0007")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO activities (account_id, external_id, name, source_json, updated_at)
+            VALUES ('demo', 'demo-900', 'Sintética', '{}', :updated_at)
+        """), {"updated_at": utc_now()})
+    command.upgrade(config, "0008")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
+        assert {"power_json", "power_loaded_at"} <= columns
+        assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
+    command.downgrade(config, "0007")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
+        assert "power_json" not in columns
+        assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
+
+
+def test_activity_splits_migration_upgrades_and_downgrades_without_losing_activity(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'splits-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0006")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO activities (account_id, external_id, name, source_json, updated_at)
+            VALUES ('demo', 'demo-900', 'Sintética', '{}', :updated_at)
+        """), {"updated_at": utc_now()})
+
+    command.upgrade(config, "0007")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
+        assert {"splits_json", "splits_loaded_at"} <= columns
+        assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
+
+    command.downgrade(config, "0006")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
+        assert "splits_json" not in columns
+        assert "splits_loaded_at" not in columns
+        assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1

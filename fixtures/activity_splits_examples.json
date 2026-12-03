@@ -1,0 +1,36 @@
+{
+  "synthetic": true,
+  "upstream_sha": "a2ca5fcac34524b83814fe2fcf3d479f8a75983f",
+  "text_outcomes": {
+    "missing": "No splits found for activity with ID 910003",
+    "failure": "Error retrieving activity splits: synthetic connection failure"
+  },
+  "cases": {
+    "demo-101": {
+      "activity_id": "demo-101",
+      "lap_count": 2,
+      "laps": [
+        {
+          "lap_number": 1,
+          "start_time_gmt": "2026-11-25T12:00:00Z",
+          "distance_meters": 21000.0,
+          "duration_seconds": 2700.0,
+          "moving_duration_seconds": 2640.0,
+          "avg_speed_mps": 7.95,
+          "avg_hr_bpm": 141,
+          "avg_power_watts": 184,
+          "elevation_gain_meters": 310.0
+        },
+        {
+          "lap_number": 2,
+          "start_time_gmt": "2026-11-25T12:45:00Z",
+          "distance_meters": 21000.0,
+          "duration_seconds": 2760.0,
+          "avg_speed_mps": 7.61,
+          "avg_hr_bpm": 145
+        }
+      ]
+    },
+    "demo-102": null
+  }
+}

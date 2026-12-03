@@ -1,6 +1,7 @@
 """Small application boundary around Garmin MCP. No Garmin code is vendored here."""
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Protocol
 
 
@@ -20,10 +21,19 @@ class GarminGateway(Protocol):
 
     async def list_activities(self, start: int, limit: int) -> dict[str, Any]: ...
 
+    async def get_activity(self, activity_id: str) -> dict[str, Any] | None: ...
+
+    async def get_activity_splits(self, activity_id: str) -> dict[str, Any] | None: ...
+
+    async def get_activity_fit_records(self, activity_id: str, offset: int, limit: int) -> dict[str, Any] | None: ...
+
+    async def get_sleep_summary(self, day: date) -> dict[str, Any] | None: ...
+
 
 READ_TOOLS = frozenset({
     "get_activities", "get_activity", "get_full_name", "get_user_profile",
-    "get_unit_system", "get_heart_rate_zones",
+    "get_unit_system", "get_heart_rate_zones", "get_sleep_summary", "get_activity_splits",
+    "get_activity_fit_messages", "get_activity_power_fit",
 })
 
 

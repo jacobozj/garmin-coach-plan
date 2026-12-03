@@ -1,0 +1,88 @@
+import { expect, test } from "@playwright/test";
+
+const disciplines = [
+  ["road_biking", "Ruta de ejemplo"],
+  ["mountain_biking", "MTB de ejemplo"],
+  ["running", "Carrera de ejemplo"],
+  ["strength_training", "Fuerza de ejemplo"],
+  ["stretching", "Movilidad de ejemplo"],
+] as const;
+
+test.describe.serial("recorrido demo de fase 2", () => {
+  test("sincroniza, filtra cinco disciplinas y carga detalle y vueltas", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByText("Datos de demostración")).toBeVisible();
+    await page.getByRole("button", { name: /Sincronizar actividades/ }).click();
+    await expect(page).toHaveURL(/sync=/);
+    await expect(page.getByRole("link", { name: "Ruta de ejemplo" })).toBeVisible({ timeout: 15_000 });
+
+    for (const [sport, name] of disciplines) {
+      await page.goto(`/?sport=${sport}#history-title`);
+      await expect(page.getByRole("link", { name })).toBeVisible();
+      await expect(page.locator(".activity-row")).toHaveCount(1);
+    }
+
+    await page.goto("/?sport=road_biking#history-title");
+    await page.getByRole("link", { name: "Ruta de ejemplo" }).click();
+    await expect(page.getByRole("heading", { name: "Ruta de ejemplo" })).toBeVisible();
+    await page.getByRole("button", { name: "Cargar detalle" }).click();
+    await expect(page.getByText("Detalle sintético de demostración")).toBeVisible();
+    await page.getByRole("button", { name: "Cargar vueltas" }).click();
+    await expect(page).toHaveURL(/splits=loaded#activity-splits-title$/, { timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Vuelta 1" })).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole("heading", { name: "Vuelta 2" })).toBeVisible();
+    await page.screenshot({ path: "test-results/desktop-detail.png" });
+  });
+
+  test("resume cinco deportes con cobertura explícita en escritorio y móvil", async ({ page }) => {
+    await page.goto("/");
+    const overview = page.getByRole("region", { name: "Tu actividad por deporte" });
+    await expect(overview.locator(".overview-sport")).toHaveCount(5);
+    const strength = overview.locator(".overview-sport").filter({ has: page.getByRole("heading", { name: "Fuerza" }) });
+    await expect(strength.getByText("Cobertura: tiempo 1/1")).toBeVisible();
+    await expect(strength.getByText("Distancia registrada")).toHaveCount(0);
+    await overview.screenshot({ path: "test-results/desktop-overview.png" });
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(overview.locator(".overview-sport")).toHaveCount(5);
+    await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
+    await overview.screenshot({ path: "test-results/mobile-overview.png" });
+    await overview.getByRole("link", { name: "Ver actividades de MTB" }).click();
+    await expect(page).toHaveURL(/sport=mountain_biking/);
+    await expect(page.getByRole("link", { name: "MTB de ejemplo" })).toBeVisible();
+  });
+
+  test("muestra métricas ausentes y estados vacío y error", async ({ page }) => {
+    await page.goto("/activities/demo-105");
+    await expect(page.getByText("Estiramientos")).toBeVisible();
+    await expect(page.getByText("20 min")).toBeVisible();
+    await expect(page.getByText("Sin datos")).toHaveCount(5);
+
+    await page.goto("/?search=actividad-inexistente#history-title");
+    await expect(page.getByRole("heading", { name: "No hay actividades con esos filtros" })).toBeVisible();
+
+    await page.goto("/?error=sync");
+    await expect(page.getByText("No se pudo iniciar la sincronización. Comprueba que la API esté disponible.")).toBeVisible();
+  });
+
+  test("admite teclado y no desborda en móvil", async ({ page }) => {
+    await page.goto("/");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const sync = page.getByRole("button", { name: /Sincronizar actividades/ });
+    await expect(sync).toBeFocused();
+    expect(await sync.evaluate((element) => getComputedStyle(element).outlineWidth)).not.toBe("0px");
+
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.goto("/");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole("link", { name: "Ruta de ejemplo" }).click();
+    await expect(page).toHaveURL(/\/activities\/demo-101$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Ruta de ejemplo" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: "test-results/mobile-detail.png" });
+  });
+});

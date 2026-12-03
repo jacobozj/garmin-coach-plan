@@ -17,8 +17,8 @@ from mcp.client.stdio import stdio_client
 
 ROOT = Path(__file__).resolve().parents[1]
 READ_TOOLS = [
-    "get_activities", "get_activity", "get_full_name", "get_user_profile",
-    "get_unit_system", "get_heart_rate_zones",
+    "get_activities", "get_activity", "get_activity_splits", "get_full_name", "get_user_profile",
+    "get_unit_system", "get_heart_rate_zones", "get_sleep_summary", "get_activity_fit_messages",
 ]
 SHA = "a2ca5fcac34524b83814fe2fcf3d479f8a75983f"
 

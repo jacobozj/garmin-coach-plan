@@ -16,3 +16,4 @@ secrets/
 node_modules/
 .next/
 *.tsbuildinfo
+test-results/

@@ -20,7 +20,10 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8,<10"]
-garmin = ["garmin-mcp @ git+https://github.com/Taxuspt/garmin_mcp.git@a2ca5fcac34524b83814fe2fcf3d479f8a75983f"]
+garmin = [
+    "garmin-fit-sdk==21.223.0",
+    "garmin-mcp @ git+https://github.com/Taxuspt/garmin_mcp.git@a2ca5fcac34524b83814fe2fcf3d479f8a75983f",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["apps"]

@@ -6,15 +6,18 @@
 **Runtime:** Python >=3.10; aplicación local con Python 3.12+.  
 **Dependencias principales declaradas en ese SHA:** `garminconnect==0.3.2`, `mcp>=1.28.1,<2`, `fitparse>=1.2.0`, `requests==2.33.0`, `python-dotenv==1.2.2`.
 
-El extra Python `[garmin]` instala ese commit directamente y el backend lo inicia como subproceso MCP por `stdio`. No se copia ni modifica el core. El servidor registra herramientas antes de que termine el login; `tools/list` puede funcionar sin sesión Garmin, pero una llamada real de lectura requiere autenticación. La allowlist de runtime contiene solo `get_activities`, `get_activity`, `get_full_name`, `get_user_profile`, `get_unit_system` y `get_heart_rate_zones`.
+El extra Python `[garmin]` instala ese commit directamente y el backend lo inicia como subproceso MCP por `stdio`. No se copia ni modifica el core. El servidor registra herramientas antes de que termine el login; `tools/list` puede funcionar sin sesión Garmin, pero una llamada real de lectura requiere autenticación. La allowlist de runtime contiene `get_activities`, `get_activity`, `get_activity_splits`, `get_activity_fit_messages`, `get_full_name`, `get_user_profile`, `get_unit_system`, `get_heart_rate_zones` y `get_sleep_summary`.
 
 ## Matriz de capacidades comprobadas en código upstream
 
 | Necesidad | Herramienta en el SHA | Estado en esta app |
 |---|---|---|
-| Listar actividades paginadas | `get_activities(start, limit)`; límite upstream 100 | Integrada como lectura en la API. Falta prueba con cuenta real. |
-| Detalle de actividad | `get_activity` | Disponible upstream; aún no integrada. |
+| Listar actividades paginadas | `get_activities(start, limit)`; límite upstream 100 | Integrada y comprobada con cuenta autorizada. |
+| Detalle de actividad | `get_activity` | Integrado bajo demanda con caché local de campos escalares; contrato probado con fixtures sintéticas, sin lectura real de detalle todavía. |
+| Vueltas de actividad | `get_activity_splits` | Integrado bajo demanda con caché local acotada; contrato probado con fixtures sintéticas, sin lectura real de vueltas todavía. |
+| Series temporales de actividad | Upstream `get_activity_fit_messages` devuelve campos ya decodificados; `get_activity_fit_data` es una respuesta curada orientada a ciclismo | La app añade `get_activity_power_fit` mediante una extensión local del registrar del SHA fijado. Reutiliza el cliente autenticado y procesa bytes en memoria con `garmin-fit-sdk`; no modifica archivos upstream. `get_activity_fit_data` sigue fuera de allowlist. Ver [contrato y cobertura](activity-series-contract.md) y [caché de potencia](activity-power-cache.md). |
 | Perfil y unidades | `get_user_profile`, `get_unit_system`, otras | Disponible upstream; aún no integrada. |
+| Resumen de sueño diario | `get_sleep_summary(date)` | Integrado y comprobado con una lectura autorizada de una noche reciente; sin publicar valores personales. |
 | Métricas de salud y entrenamiento | Herramientas `get_*` por dominio | Disponibles según datos de Garmin; aún no integradas ni verificadas con cuenta. |
 | Descargar FIT/GPX/TCX | `download_activity_file` | Disponible upstream; no habilitada. Escribe archivo local. |
 | Crear workout | `upload_workout` | Disponible upstream; escritura deshabilitada en esta fase. |
@@ -22,9 +25,44 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 | Enviar a dispositivo | `push_workout_to_device` | Disponible upstream; escritura deshabilitada en esta fase. |
 | Importar actividad completada | No se encontró `upload_activity` ni herramienta equivalente registrada | No soportada por esta integración; reevaluar antes de prometerla. |
 
-Esta matriz procede del código del SHA fijado (`activity_management.py`, `workouts.py`, `devices.py`, `tool_annotations.py` y `tool_profiles.py`). Se ejecutaron `initialize` y `tools/list` por stdio con una allowlist de seis lecturas y sin llamar a Garmin. Los esquemas reales están en [contracts/garmin_read_tools.json](contracts/garmin_read_tools.json); el comando reproducible es `python scripts/audit_upstream.py` en un entorno con ese SHA upstream instalado. La lectura real está pendiente de autenticación interactiva del usuario.
+Esta matriz procede del código del SHA fijado (`activity_management.py`, `activity_analysis.py`, `health_wellness.py`, `workouts.py`, `devices.py`, `tool_annotations.py` y `tool_profiles.py`). Se ejecutaron `initialize` y `tools/list` por stdio con una allowlist de nueve lecturas y sin llamar a Garmin. Los esquemas reales están en [contracts/garmin_read_tools.json](contracts/garmin_read_tools.json); el comando reproducible es `python scripts/audit_upstream.py` en un entorno con ese SHA upstream instalado. La lectura real paginada de actividades se comprobó con una cuenta autorizada; no se registran datos personales de esa prueba en el repositorio.
 
-El gateway local se probó por `stdio`: `initialize` y `tools/list` devolvieron seis herramientas sin tokens Garmin. La lectura real sigue pendiente de autenticación interactiva del usuario. No se ejecutaron escrituras.
+El gateway local de actividades se probó por `stdio`: `initialize` y `tools/list` devolvieron seis herramientas sin tokens Garmin. También se verificó una sincronización real exitosa de actividades. La nueva auditoría de sueño devolvió siete esquemas con tokens aislados y sin llamar a Garmin. No se ejecutaron escrituras.
+
+### Contrato de `get_sleep_summary`
+
+En el SHA fijado, `tools/list` exige un argumento `date` de tipo string. La descripción upstream indica formato `YYYY-MM-DD`, pero el esquema no lo valida; la aplicación debe validar esa fecha antes de llamar. La herramienta consulta una sola noche y devuelve un bloque de texto JSON con claves **opcionales** como `sleep_seconds` (segundos), `sleep_score`, `deep_sleep_seconds`, `rem_sleep_seconds` y `resting_heart_rate_bpm`. No incluye la fecha solicitada en el JSON; el adaptador debe conservarla. Si no hay sueño devuelve texto `No sleep summary found for YYYY-MM-DD`; los fallos pueden llegar como texto `Error retrieving sleep summary: ...` incluso sin `isError=true`. Un JSON `{}` tampoco prueba que haya sueño medido. El código upstream omite campos `None`; no se deben rellenar con cero.
+
+Una lectura real de `get_sleep_summary` por `stdio` en el SHA fijado devolvió un objeto JSON con campos opcionales; se verificaron solo los nombres de campos, sin guardar ni imprimir sus valores. Esto confirma el transporte y el formato de una noche, no la cobertura histórica ni la disponibilidad de sensores en otras fechas.
+
+### Contrato de `get_activity`
+
+El esquema registrado en `tools/list` exige un único argumento `activity_id`, de tipo entero o string. El código upstream convierte el argumento con `int(activity_id)` antes de consultar Garmin: un string no numérico pasa la validación del esquema, pero termina en el error de texto descrito abajo. La respuesta exitosa es **un bloque de texto que contiene un objeto JSON**, no un objeto MCP tipado. No hay esquema de salida registrado.
+
+La herramienta construye un resumen a partir de `activityId`, `activityName`, `description`, `activityTypeDTO`, `eventTypeDTO`, `summaryDTO` y `metadataDTO`. Estos son los nombres que puede emitir; elimina cada clave cuyo valor sea `None`:
+
+| Grupo | Campos de salida | Etiquetas de unidad en upstream |
+|---|---|---|
+| Identidad | `id`, `name`, `description`, `type`, `event_type`, `parent_type` | `type` y `event_type` son claves Garmin; `event_type` puede faltar. |
+| Tiempo | `start_time_local`, `start_time_gmt`, `duration_seconds`, `moving_duration_seconds`, `elapsed_duration_seconds` | Tiempo en segundos; las horas son strings Garmin, sin zona explícita. |
+| Distancia y velocidad | `distance_meters`, `avg_speed_mps`, `max_speed_mps` | Metros y metros por segundo. |
+| Pulso y energía | `avg_hr_bpm`, `max_hr_bpm`, `min_hr_bpm`, `calories`, `bmr_calories` | Pulsaciones por minuto y calorías. |
+| Carrera | `avg_cadence`, `max_cadence`, `avg_stride_length_cm`, `avg_ground_contact_time_ms`, `avg_vertical_oscillation_cm`, `steps` | Cadencia y pasos según Garmin; centímetros y milisegundos donde indica el nombre. |
+| Potencia | `avg_power_watts`, `max_power_watts`, `normalized_power_watts` | Vatios. |
+| Efecto | `training_effect`, `anaerobic_training_effect`, `training_effect_label`, `training_load`, `moderate_intensity_minutes`, `vigorous_intensity_minutes` | Minutos donde indica el nombre; otras escalas son valores Garmin. |
+| Elevación | `elevation_gain_meters`, `elevation_loss_meters`, `max_elevation_meters`, `min_elevation_meters` | Metros. |
+| Recuperación y percepción | `recovery_hr_bpm`, `body_battery_impact`, `workout_feel`, `workout_rpe` | Valores Garmin; no inferir su escala ni significado si falta el dato. |
+| Metadatos | `lap_count`, `has_splits`, `device_manufacturer` | `has_splits` indica existencia, no incluye los splits. |
+
+Si Garmin no devuelve una actividad, upstream responde con texto `No activity found with ID {id}`. Cualquier excepción, incluso un ID inválido o un fallo de autenticación, se convierte en texto `Error retrieving activity: {detalle}`. Como en otras herramientas de este SHA, el adaptador debe reconocer estos textos aunque MCP indique `isError=false`, no exponer el detalle original y distinguirlos de un JSON correcto. Un objeto JSON vacío o sin `id` no garantiza identidad: validar el ID solicitado antes de guardarlo.
+
+El resultado curado no contiene ruta, coordenadas, vueltas ni series temporales. `has_splits` no equivale a recibir los splits; la aplicación integra `get_activity_splits` como una lectura y caché separadas. No se verificó todavía una lectura real de detalle o vueltas con la cuenta; los campos y las unidades anteriores proceden del código fijado y pueden faltar según disciplina, dispositivo y sensores. Las fixtures de detalle y vueltas son sintéticas y no contienen ubicación.
+
+El código copia valores de Garmin sin conversión ni comprobación de escala. Los sufijos de unidad describen el contrato publicado por upstream, pero aún no validan cada valor frente a una actividad real.
+
+Las herramientas adicionales para series y recorrido, junto con sus límites de paginación y privacidad, están auditadas en [activity-series-contract.md](activity-series-contract.md). `get_activity_splits` y `get_activity_fit_messages` están en la allowlist; esta última solo alimenta potencia curada de ciclismo. La descarga a disco sigue deshabilitada.
+
+`get_activities` en este SHA devuelve algunos fallos como texto (`Error retrieving activities: ...`) aunque MCP marque `isError=false`. El adaptador clasifica mensajes de autenticación, límite de solicitudes y fallos transitorios sin devolver el texto original a la API. Este contrato no incluye `Retry-After` estructurado; la sincronización usa esperas locales para reintentar y conserva el checkpoint si los intentos se agotan.
 
 ## Actualización
 

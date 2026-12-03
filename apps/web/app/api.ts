@@ -11,26 +11,137 @@ export type ActivityPage = {
   mode: "demo" | "real";
   source: "synthetic" | "garmin";
   total: number;
+  offset: number;
+  limit: number;
   activities: Activity[];
+};
+
+export type ActivityOverview = {
+  mode: "demo" | "real";
+  source: "synthetic" | "garmin";
+  start_date: string;
+  end_date: string;
+  activity_count: number;
+  sports: {
+    sport: string;
+    activity_count: number;
+    duration_seconds: number | null;
+    duration_count: number;
+    distance_meters: number | null;
+    distance_count: number;
+  }[];
+};
+
+export type ActivityDetail = {
+  mode: "demo" | "real";
+  activity: Activity & {
+    detail_status: "unloaded" | "loaded" | "empty";
+    detail_loaded_at: string | null;
+    detail: Record<string, unknown> | null;
+    splits_status: "unloaded" | "loaded" | "empty";
+    splits_loaded_at: string | null;
+    splits: { activity_id: string | number; lap_count: number; laps: Record<string, unknown>[] } | null;
+    power_status: "unsupported" | "unloaded" | "loaded" | "empty";
+    power_loaded_at: string | null;
+    power_summary: ActivityPowerSummary | null;
+    metrics: {
+      moving_duration_seconds: number | null;
+      avg_hr_bpm: number | null;
+      max_hr_bpm: number | null;
+      calories: number | null;
+    };
+  };
+};
+
+export type ActivityPowerSummary = {
+  source: "FIT original";
+  unit: "W";
+  record_count: number;
+  sample_count: number;
+  coverage_percent: number;
+  first_timestamp: string | null;
+  last_timestamp: string | null;
+  median_interval_seconds: number | null;
+  sample_frequency_hz: number | null;
+  gap_count: number;
+  ambiguous_record_count: number;
+  duplicate_timestamp_count: number;
+  avg_watts: number | null;
+  max_watts: number | null;
+  normalized_watts: number | null;
+};
+
+export type ActivityPower = {
+  mode: "demo" | "real";
+  activity_id: string;
+  status: "unsupported" | "unloaded" | "loaded" | "empty";
+  loaded_at: string | null;
+  summary: ActivityPowerSummary | null;
+  developer_field_candidates: {
+    application_id: string | null;
+    developer_data_index: number;
+    field_definition_number: number;
+    name: string | null;
+    units: string | null;
+    fit_base_type_id: number | null;
+  }[];
+  samples: {
+    timestamp: string; watts: number; unit: "watts" | "W"; field_name: string;
+    definition_number: number; source: "fit_standard" | "connect_iq";
+    application_id: string | null; developer_data_index: number | null;
+  }[];
 };
 
 export type SyncJob = {
   id: string;
+  full_history: boolean;
+  recovery_job_id?: string;
   status: string;
   page_count: number;
   processed_count: number;
+  oldest_date_reached: string | null;
   last_error: string | null;
+};
+
+export type RecoveryJob = {
+  id: string;
+  status: string;
+  processed_days: number;
+  start_date: string;
+  end_date: string;
+  last_error: string | null;
+};
+
+export type RecoveryDay = {
+  date: string;
+  metrics: Record<string, { value: number; unit: string; source: "synthetic" | "garmin" }>;
+};
+
+export type RecoveryPage = {
+  mode: "demo" | "real";
+  start_date: string;
+  end_date: string;
+  days_with_data: number;
+  days: RecoveryDay[];
 };
 
 export type ConnectionStatus = {
   mode: "demo" | "real";
   mcp_ready: boolean;
+  mcp_connecting: boolean;
   garmin_tokens_present: boolean;
+};
+
+export type CacheStatus = {
+  mode: "demo" | "real";
+  timezone: string;
+  activities_last_success: string | null;
+  recovery_last_success: string | null;
 };
 
 const base = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
 
-export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(path: string, options: RequestInit = {}, timeoutMs = 10000): Promise<T> {
   const token = process.env.INTERNAL_API_TOKEN;
   const response = await fetch(`${base}${path}`, {
     ...options,
@@ -39,7 +150,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...options.headers,
     },
-    signal: AbortSignal.timeout(10000),
+    signal: options.signal ?? AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) throw new Error(`API respondió ${response.status}`);
   return (await response.json()) as T;
