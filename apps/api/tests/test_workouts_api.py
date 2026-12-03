@@ -13,7 +13,7 @@ def make_client(tmp_path, monkeypatch, gateway=None):
     monkeypatch.setenv("GARMIN_MODE", "demo")
     sessions = make_session_factory(f"sqlite:///{tmp_path / 'workouts.db'}")
     Base.metadata.create_all(sessions.kw["bind"])
-    return TestClient(create_app(gateway or DemoGarminGateway(), sessions))
+    return TestClient(create_app(DemoGarminGateway(), sessions, publication_gateway=gateway or DemoGarminGateway()))
 
 
 def test_workout_crud_revision_and_preview_flags_missing_hr_zone(tmp_path, monkeypatch):
@@ -310,12 +310,12 @@ def test_rescheduling_same_revision_reuses_one_synthetic_workout_id(tmp_path, mo
     assert len(gateway.simulated_schedules) == 2
 
 
-def test_real_mode_does_not_expose_simulated_or_real_write_path(tmp_path, monkeypatch):
+def test_real_mode_simulation_uses_isolated_gateway_without_real_writes(tmp_path, monkeypatch):
     monkeypatch.setenv("GARMIN_MODE", "real")
     sessions = make_session_factory(f"sqlite:///{tmp_path / 'real-mode.db'}")
     Base.metadata.create_all(sessions.kw["bind"])
     gateway = DemoGarminGateway()
-    client = TestClient(create_app(gateway, sessions))
+    client = TestClient(create_app(gateway, sessions, publication_gateway=DemoGarminGateway()))
     workout = client.post("/api/workouts", json={"name": "Run", "sport": "running", "steps": [
         {"kind": "interval", "duration_type": "seconds", "duration_value": 300},
     ]}).json()["workout"]
@@ -324,5 +324,7 @@ def test_real_mode_does_not_expose_simulated_or_real_write_path(tmp_path, monkey
         "confirm": True, "revision": workout["revision"], "preview_hash": preview["preview_hash"],
         "idempotency_key": "real-mode-is-disabled",
     })
-    assert response.status_code == 409
+    assert response.status_code == 200
+    assert response.json()["external_effect"] is False
+    assert response.json()["steps"]["upload"]["workout_id"].startswith("demo-workout-")
     assert gateway.write_call_counts == {"upload": 0, "schedule": 0, "device": 0}

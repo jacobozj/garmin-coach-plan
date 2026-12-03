@@ -32,7 +32,6 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
   const preview = selected ? await apiFetch<Preview>(`/api/workouts/${encodeURIComponent(selected.id)}/preview`).then((value) => value, () => null) : null;
   const operation = params.operation ? await apiFetch<Publication>(`/api/publications/${encodeURIComponent(params.operation)}`).then((value) => value, () => null) : null;
   const steps = selected?.steps ?? starter;
-  const canSimulate = process.env.GARMIN_MODE !== "real";
 
   return <main className="shell workout-shell" id="main-content">
     <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Editor local</span></nav></header>
@@ -61,14 +60,14 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
             {[...preview.issues, ...preview.flags].map((issue, index) => <p className="preview-issue" key={`${issue.path}-${index}`}><strong>{issue.path}</strong> · {issue.message}</p>)}
             <p className="preview-footnote">{preview.garmin_translation === "preview_ready" ? "DTO Garmin construido localmente para el subconjunto auditado." : "La traducción está bloqueada por incompatibilidades o datos faltantes."} No se envía a MCP ni publica el workout.</p>
             {preview.garmin_dto_preview ? <details className="garmin-dto"><summary>Inspeccionar DTO de vista previa</summary><pre>{JSON.stringify(preview.garmin_dto_preview, null, 2)}</pre></details> : null}
-            {selected && preview.valid && preview.preview_hash && preview.garmin_dto_preview && canSimulate ? <form action={simulateWorkoutPublication} className="publication-confirm-form">
+            {selected && preview.valid && preview.preview_hash && preview.garmin_dto_preview ? <form action={simulateWorkoutPublication} className="publication-confirm-form">
               <input type="hidden" name="workout_id" value={selected.id} /><input type="hidden" name="revision" value={selected.revision} /><input type="hidden" name="preview_hash" value={preview.preview_hash} />
               <h3>Simular publicación</h3><p>Revisa la fecha y el destino. Esto crea IDs sintéticos locales; no contacta Garmin.</p>
               <label>Fecha de agenda <span>opcional</span><input name="calendar_date" type="date" /></label>
               <label>Dispositivo de prueba <span>opcional</span><select name="device_id" defaultValue=""><option value="">No enviar a dispositivo</option><option value="synthetic-watch-1">Dispositivo sintético 1</option><option value="synthetic-watch-2">Dispositivo sintético 2</option></select></label>
               <label className="publication-consent"><input type="checkbox" name="confirm" value="yes" required />Confirmo esta simulación con los datos seleccionados arriba.</label>
               <button type="submit">Confirmar simulación local</button>
-            </form> : selected && preview.valid && !canSimulate ? <p className="preview-footnote">La simulación está deshabilitada en modo real. No hay una ruta de escritura real habilitada.</p> : null}
+            </form> : null}
           </> : <p className="workout-empty-preview">Guarda el workout para revisar su duración, objetivos sin base y pasos abiertos.</p>}
         </section>
         {operation ? <section className="workout-panel workout-operation" aria-labelledby="operation-title"><div className="workout-panel-heading"><div><p className="section-kicker">Simulación · {operation.id.slice(0, 8)}</p><h2 id="operation-title">Estado: {operation.state}</h2></div><span className="workout-source">Sin efecto externo</span></div>
