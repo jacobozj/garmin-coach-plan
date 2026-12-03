@@ -20,7 +20,7 @@ from .activity_power import MAX_PAGE_CHARS
 logger = logging.getLogger(__name__)
 
 
-READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_activity_fit_messages,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
+READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_activity_fit_messages,get_activity_power_fit,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
 
 
 def _read_error(message: str) -> GarminUnavailable:
@@ -57,7 +57,7 @@ class LocalMcpGarminGateway:
         env["GARMINTOKENS"] = str(self.token_dir)
         env["GARMIN_MCP_TRANSPORT"] = "stdio"
         env["GARMIN_ENABLED_TOOLS"] = READ_ALLOWLIST
-        params = StdioServerParameters(command=sys.executable, args=["-m", "garmin_mcp"], env=env)
+        params = StdioServerParameters(command=sys.executable, args=["-m", "apps.api.app.garmin.local_mcp_extension"], env=env)
         stack = AsyncExitStack()
         try:
             read, write = await stack.enter_async_context(stdio_client(params))
@@ -203,9 +203,8 @@ class LocalMcpGarminGateway:
     async def get_activity_fit_records(self, activity_id: str, offset: int, limit: int) -> dict[str, Any] | None:
         if not activity_id.isdecimal() or offset < 0 or not 1 <= limit <= 5000:
             raise GarminUnavailable("Solicitud FIT inválida")
-        result = await self._request("call_tool", "get_activity_fit_messages", {
-            "activity_id": activity_id, "message_types": ["record"], "include_records": True,
-            "message_offset": offset, "message_limit": limit,
+        result = await self._request("call_tool", "get_activity_power_fit", {
+            "activity_id": activity_id, "message_offset": offset, "message_limit": limit,
         })
         blocks = [block.text for block in result.content if block.type == "text"]
         if result.isError:

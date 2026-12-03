@@ -13,10 +13,10 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .garmin.demo import DemoGarminGateway
+from .garmin.demo import DemoGarminGateway, SYNTHETIC_CONNECT_IQ_APP_ID
 from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
-from .garmin.activity_power import PAGE_LIMIT, PowerCollector, chart_samples, configured_fields, empty_power_result, mapping_hash
+from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields, empty_power_result, mapping_hash
 from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .overview import activity_overview
@@ -69,6 +69,9 @@ def create_app(
     splits_sync_lock = asyncio.Lock()
     power_sync_lock = asyncio.Lock()
     power_fields = configured_fields(os.getenv("GARMIN_CONNECT_IQ_POWER_FIELDS"))
+    if mode == "demo":
+        power_fields += (PowerField("synthetic_ci_power", 42, "watts", "connect_iq",
+                                    SYNTHETIC_CONNECT_IQ_APP_ID, 7),)
     current_power_mapping = mapping_hash(power_fields)
 
     def cycling(row: Activity) -> bool:
@@ -95,7 +98,8 @@ def create_app(
             return {
                 "mode": mode, "activity_id": activity_id,
                 "status": status, "loaded_at": utc_isoformat(row.power_loaded_at) if status != "unloaded" else None,
-                "summary": {key: value for key, value in cached.items() if key not in {"samples", "mapping_hash"}} if status in {"loaded", "empty"} else None,
+                "summary": {key: value for key, value in cached.items() if key not in {"samples", "mapping_hash", "developer_field_candidates"}} if status in {"loaded", "empty"} else None,
+                "developer_field_candidates": cached.get("developer_field_candidates", []) if status in {"loaded", "empty"} else [],
                 "samples": chart_samples(cached.get("samples", [])) if status == "loaded" else [],
             }
 

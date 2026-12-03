@@ -40,5 +40,18 @@ export function PowerSeries({ power }: { power: ActivityPower }) {
       {summary.duplicate_timestamp_count > 0 ? <p className="power-footnote">{summary.duplicate_timestamp_count} registros con timestamp duplicado se excluyeron.</p> : null}
       <p className="power-footnote">La potencia normalizada no se calcula a partir de esta caché. El FIT original puede no incluir ediciones posteriores de Garmin Connect.</p>
     </> : null}
+    {power.developer_field_candidates.length ? <details className="power-field-candidates">
+      <summary>Metadatos Connect IQ detectados ({power.developer_field_candidates.length})</summary>
+      <p>{power.mode === "demo" ? "Metadatos y valores sintéticos de demostración; no representan una aplicación real." : "Para configurar un campo se usa Application ID, developer data index y número de campo; el nombre por sí solo no identifica el dato."}</p>
+      <ul>{power.developer_field_candidates.map((field) => <li key={`${field.application_id}-${field.developer_data_index}-${field.field_definition_number}`}>
+        <strong>{field.name ?? "Campo de desarrollador"}</strong>
+        <dl>
+          <div><dt>Application ID</dt><dd><code>{field.application_id ?? "No declarado"}</code></dd></div>
+          <div><dt>Developer data index</dt><dd>{field.developer_data_index}</dd></div>
+          <div><dt>Field definition number</dt><dd>{field.field_definition_number}</dd></div>
+          <div><dt>Unidad / tipo</dt><dd>{field.units ?? "Sin unidad"} / {field.fit_base_type_id ?? "Sin tipo"}</dd></div>
+        </dl>
+      </li>)}</ul>
+    </details> : null}
   </div>;
 }

@@ -13,6 +13,9 @@ test("potencia FIT sintética se consulta una vez y se muestra sin ubicación", 
   await expect(page.getByText("4 / 4 (100 %)")).toBeVisible();
   await expect(page.getByRole("img", { name: /Muestras de potencia/ })).toBeVisible();
   await expect(page.getByText(/position_lat|position_long/)).toHaveCount(0);
+  await page.getByText(/Metadatos Connect IQ detectados/).click();
+  await expect(page.getByText("00000000000000000000000000000001")).toBeVisible();
+  await expect(page.getByText("Metadatos y valores sintéticos de demostración; no representan una aplicación real.")).toBeVisible();
   await page.reload();
   await expect(page.getByText("162,5 W")).toBeVisible();
   await expect(page.getByRole("button", { name: "Consultar potencia FIT" })).toHaveCount(0);

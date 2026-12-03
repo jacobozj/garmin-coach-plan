@@ -77,7 +77,19 @@ export type ActivityPower = {
   status: "unsupported" | "unloaded" | "loaded" | "empty";
   loaded_at: string | null;
   summary: ActivityPowerSummary | null;
-  samples: { timestamp: string; watts: number; unit: "watts" | "W"; field_name: string; definition_number: number; source: "fit_standard" | "connect_iq" }[];
+  developer_field_candidates: {
+    application_id: string | null;
+    developer_data_index: number;
+    field_definition_number: number;
+    name: string | null;
+    units: string | null;
+    fit_base_type_id: number | null;
+  }[];
+  samples: {
+    timestamp: string; watts: number; unit: "watts" | "W"; field_name: string;
+    definition_number: number; source: "fit_standard" | "connect_iq";
+    application_id: string | null; developer_data_index: number | null;
+  }[];
 };
 
 export type SyncJob = {

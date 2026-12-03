@@ -28,16 +28,22 @@ class PowerField:
     definition_number: int
     units: str
     source: str
+    application_id: str | None = None
+    developer_data_index: int | None = None
 
 
 # FIT profile record (message 20), field 7. Verified against the installed
 # fitparse profile and the pinned MCP serializer; it reports units "watts".
 STANDARD_POWER = PowerField("power", 7, "watts", "fit_standard")
-POWER_CACHE_VERSION = 1
+POWER_CACHE_VERSION = 2
 
 
 def mapping_hash(fields: tuple[PowerField, ...]) -> str:
-    identity = [POWER_CACHE_VERSION, [(field.name, field.definition_number, field.units, field.source) for field in fields]]
+    identity = [POWER_CACHE_VERSION, [
+        (field.name, field.definition_number, field.units, field.source,
+         field.application_id, field.developer_data_index)
+        for field in fields
+    ]]
     return hashlib.sha256(json.dumps(identity, ensure_ascii=True).encode("utf-8")).hexdigest()
 
 
@@ -49,22 +55,39 @@ def empty_power_result(fields: tuple[PowerField, ...]) -> dict[str, Any]:
         "median_interval_seconds": None, "sample_frequency_hz": None,
         "gap_count": 0, "ambiguous_record_count": 0, "duplicate_timestamp_count": 0,
         "avg_watts": None, "max_watts": None, "normalized_watts": None, "samples": [],
+        "developer_field_candidates": [],
     }
 
 
 def configured_fields(raw: str | None) -> tuple[PowerField, ...]:
-    """Return only standard FIT power until Connect IQ metadata is available.
-
-    The pinned MCP response omits developer_data_index and application_id, so
-    accepting configured names/units here cannot identify a Connect IQ field
-    safely. Keep the environment variable reserved to fail closed for old configs.
-    """
-    if raw and raw.strip():
-        raise ValueError(
-            "Los campos Connect IQ están deshabilitados hasta recibir metadatos "
-            "FIT originales (application_id, developer_data_index y número de campo)"
-        )
-    return (STANDARD_POWER,)
+    """Configure Connect IQ fields by app identity and FIT developer identifiers."""
+    if not raw or not raw.strip():
+        return (STANDARD_POWER,)
+    try:
+        items = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError("GARMIN_CONNECT_IQ_POWER_FIELDS debe ser JSON válido") from exc
+    if not isinstance(items, list) or len(items) > 8:
+        raise ValueError("GARMIN_CONNECT_IQ_POWER_FIELDS debe ser una lista de máximo 8 campos")
+    fields = [STANDARD_POWER]
+    for item in items:
+        required = {"application_id", "developer_data_index", "definition_number", "units"}
+        if not isinstance(item, dict) or set(item) != required:
+            raise ValueError("Cada campo Connect IQ requiere application_id, developer_data_index, definition_number y units")
+        app_id, data_index, number, units = (item[key] for key in ("application_id", "developer_data_index", "definition_number", "units"))
+        if (
+            not isinstance(app_id, str) or len(app_id) != 32
+            or any(char not in "0123456789abcdefABCDEF" for char in app_id)
+            or type(data_index) is not int or not 0 <= data_index <= 254
+            or type(number) is not int or not 0 <= number <= 255
+            or units not in ("watts", "W")
+        ):
+            raise ValueError("Identificador Connect IQ o unidad inválidos")
+        spec = PowerField("connect_iq", number, "watts", "connect_iq", app_id.lower(), data_index)
+        if any((old.application_id, old.developer_data_index, old.definition_number) == (spec.application_id, spec.developer_data_index, spec.definition_number) for old in fields):
+            raise ValueError("Campo Connect IQ duplicado")
+        fields.append(spec)
+    return tuple(fields)
 
 
 def _timestamp(value: Any) -> datetime | None:
@@ -87,6 +110,10 @@ def _finite_watts(value: Any) -> bool:
         return False
 
 
+def _watt_unit(value: Any) -> bool:
+    return isinstance(value, str) and value.strip().casefold() in {"w", "watt", "watts"}
+
+
 class PowerCollector:
     def __init__(self, activity_id: str, fields: tuple[PowerField, ...]):
         self.activity_id = str(int(activity_id)) if activity_id.isdecimal() else activity_id
@@ -95,6 +122,7 @@ class PowerCollector:
         self.total_records: int | None = None
         self.fit_size: int | None = None
         self.samples: list[dict[str, Any]] = []
+        self.field_candidates: list[dict[str, Any]] = []
         self.ambiguous_count = 0
         self._last_message_index = -1
 
@@ -109,6 +137,29 @@ class PowerCollector:
         if self.fit_size is not None and fit_size != self.fit_size:
             raise GarminUnavailable("El FIT cambió entre páginas")
         self.fit_size = fit_size
+        candidates = payload.get("developer_field_candidates", [])
+        if self.next_offset == 0:
+            if not isinstance(candidates, list) or len(candidates) > 128:
+                raise GarminUnavailable("Metadatos Connect IQ fuera de límites")
+            for candidate in candidates:
+                if not isinstance(candidate, dict):
+                    raise GarminUnavailable("Metadatos Connect IQ inválidos")
+                app_id = candidate.get("application_id")
+                index = candidate.get("developer_data_index")
+                number = candidate.get("field_definition_number")
+                if ((app_id is not None and (not isinstance(app_id, str) or len(app_id) != 32
+                                             or any(char not in "0123456789abcdef" for char in app_id.lower())))
+                        or type(index) is not int or not 0 <= index <= 254
+                        or type(number) is not int or not 0 <= number <= 255):
+                    raise GarminUnavailable("Identificador Connect IQ inválido")
+                name, units = candidate.get("name"), candidate.get("units")
+                if (name is not None and (not isinstance(name, str) or len(name) > 80)
+                        or units is not None and (not isinstance(units, str) or len(units) > 40)):
+                    raise GarminUnavailable("Descripción Connect IQ fuera de límites")
+                self.field_candidates.append({key: candidate.get(key) for key in (
+                    "application_id", "developer_data_index", "field_definition_number",
+                    "name", "units", "fit_base_type_id",
+                )})
         stream = payload.get("record_stream")
         page = payload.get("pagination")
         messages = payload.get("messages")
@@ -159,10 +210,20 @@ class PowerCollector:
             if not isinstance(field, dict):
                 raise GarminUnavailable("Campo FIT inválido")
             for spec in self.fields:
-                if (field.get("name"), field.get("definition_number"), field.get("units")) == (
-                    spec.name, spec.definition_number, spec.units
-                ) and _finite_watts(field.get("value")):
+                standard_match = spec.source == "fit_standard" and (
+                    field.get("name"), field.get("definition_number"), field.get("units")
+                ) == (spec.name, spec.definition_number, spec.units)
+                developer_match = spec.source == "connect_iq" and (
+                    field.get("application_id"), field.get("developer_data_index"),
+                    field.get("definition_number"),
+                ) == (
+                    spec.application_id, spec.developer_data_index,
+                    spec.definition_number,
+                ) and _watt_unit(field.get("units")) and _watt_unit(spec.units)
+                if (standard_match or developer_match) and _finite_watts(field.get("value")):
                     matches.append((spec, float(field["value"])))
+        if any(spec.source == "fit_standard" for spec, _ in matches):
+            matches = [match for match in matches if match[0].source == "fit_standard"]
         if len(matches) > 1:
             self.ambiguous_count += 1
             return
@@ -173,6 +234,8 @@ class PowerCollector:
                 "unit": spec.units,
                 "field_name": spec.name, "definition_number": spec.definition_number,
                 "source": spec.source,
+                "application_id": spec.application_id,
+                "developer_data_index": spec.developer_data_index,
             })
 
     def result(self) -> dict[str, Any]:
@@ -206,6 +269,7 @@ class PowerCollector:
             "max_watts": max(values) if values else None,
             "normalized_watts": None,
             "samples": ordered,
+            "developer_field_candidates": self.field_candidates,
         }
 
 
