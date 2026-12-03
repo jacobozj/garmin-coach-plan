@@ -77,3 +77,12 @@ class RecoverySyncJob(Base):
     last_error: Mapped[str | None] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AthleteProfile(Base):
+    __tablename__ = "athlete_profiles"
+
+    account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    profile_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    source: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from .athlete_profile import AthleteProfileInput
 from .garmin.demo import DemoGarminGateway, SYNTHETIC_CONNECT_IQ_APP_ID
 from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
@@ -21,7 +22,7 @@ from .garmin.gateway import GarminGateway, GarminUnavailable
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .overview import activity_overview
 from .persistence.database import make_session_factory
-from .persistence.models import Activity, DailyMetric, RecoverySyncJob, SyncJob
+from .persistence.models import Activity, AthleteProfile, DailyMetric, RecoverySyncJob, SyncJob
 from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
 from .sync import SyncService, job_dict
 
@@ -206,6 +207,31 @@ def create_app(
             end_date = on_date or demo_latest or datetime.now(sync.zone).date()
             summary = activity_overview(db, account_id, end_date, days)
         return {"mode": mode, "source": "synthetic" if mode == "demo" else "garmin", **summary}
+
+    @app.get("/api/profile")
+    def athlete_profile() -> dict:
+        with sessions() as db:
+            row = db.get(AthleteProfile, account_id)
+            if row is None:
+                return {"profile": None, "source": None, "updated_at": None}
+            return {
+                "profile": row.profile_json,
+                "source": row.source,
+                "updated_at": utc_isoformat(row.updated_at),
+            }
+
+    @app.put("/api/profile")
+    def update_athlete_profile(payload: AthleteProfileInput) -> dict:
+        now = datetime.now(timezone.utc)
+        with sessions.begin() as db:
+            row = db.get(AthleteProfile, account_id)
+            if row is None:
+                row = AthleteProfile(account_id=account_id, profile_json={}, source="user_declared", updated_at=now)
+                db.add(row)
+            row.profile_json = payload.model_dump(mode="json")
+            row.source = "user_declared"
+            row.updated_at = now
+        return athlete_profile()
 
     @app.get("/api/activities")
     def activities(

@@ -12,6 +12,10 @@ Desde PowerShell, en la raíz del proyecto y con el entorno virtual ya creado:
 
 La API queda disponible en `http://127.0.0.1:8000`; su documentación interactiva está en `http://127.0.0.1:8000/docs` y el estado básico en `http://127.0.0.1:8000/healthz`. Mantén la terminal abierta mientras uses la aplicación y presiona `Ctrl+C` para detener el servidor.
 
+## Fase 3 — perfil local
+
+El primer corte de planificación añade `GET /api/profile` y `PUT /api/profile` para guardar perfil, zonas y disponibilidad semanal declarados por el usuario. No consulta ni escribe en Garmin. El contrato y la reversión de la migración están documentados en [docs/athlete-profile.md](docs/athlete-profile.md).
+
 ## Probar la interfaz en modo demo
 
 Requiere Python 3.12+ y Node.js 22. Abrir PowerShell en la raíz del proyecto y usar dos terminales:

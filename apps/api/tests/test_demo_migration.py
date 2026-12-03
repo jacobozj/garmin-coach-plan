@@ -82,3 +82,25 @@ def test_activity_splits_migration_upgrades_and_downgrades_without_losing_activi
         assert "splits_json" not in columns
         assert "splits_loaded_at" not in columns
         assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
+
+
+def test_athlete_profile_migration_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'profile-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0008")
+    sessions = make_session_factory(url)
+
+    command.upgrade(config, "0009")
+    with sessions.begin() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "athlete_profiles" in tables
+        db.execute(text("""
+            INSERT INTO athlete_profiles (account_id, profile_json, source, updated_at)
+            VALUES ('demo', '{}', 'user_declared', :updated_at)
+        """), {"updated_at": utc_now()})
+
+    command.downgrade(config, "0008")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "athlete_profiles" not in tables
