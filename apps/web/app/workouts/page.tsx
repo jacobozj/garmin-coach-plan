@@ -1,15 +1,15 @@
 import Link from "next/link";
-import { createWorkoutFromTemplate, deleteWorkout, retrySimulatedPublication, saveWorkout, simulateWorkoutPublication } from "../actions";
+import { createWorkoutFromTemplate, deleteWorkout, retrySimulatedPublication, simulateWorkoutPublication } from "../actions";
 import { apiFetch } from "../api";
+import { WorkoutEditor, type Step } from "./workout-editor";
 
 export const dynamic = "force-dynamic";
 
-type Step = { kind: string; duration_type?: "seconds" | "meters" | "repetitions" | null; duration_value?: number | null; repeat_count?: number | null; steps?: Step[]; target?: Record<string, unknown> | null; notes?: string | null; category?: string | null; exercise_name?: string | null };
 type Workout = { id: string; name: string; sport: string; steps: Step[]; revision: number; updated_at: string };
 type Preview = { revision: number; preview_hash: string | null; valid: boolean; issues: { path: string; message: string }[]; flags: { code: string; path: string; message: string }[]; known_duration_seconds: number; duration_complete: boolean; garmin_translation: string; garmin_dto_preview: Record<string, unknown> | null; external_effect: boolean };
 type Publication = { id: string; workout_id: string; state: string; attempts: number; last_error_code: string | null; external_effect: false; steps: { upload: { status: string; workout_id: string | null }; schedule: { status: string; scheduled_workout_id: string | null; calendar_date: string | null }; device: { status: string; request_id: string | null; device_id: string | null; delivery_confirmed: boolean } } };
 const sports = [["road_cycling", "Ciclismo de ruta"], ["mountain_biking", "MTB"], ["running", "Running"], ["strength", "Fuerza"], ["mobility", "Movilidad"]];
-const starter: Step[] = [{ kind: "warmup", duration_type: "seconds", duration_value: 600, target: null, notes: "" }];
+const starter: Step[] = [{ kind: "warmup", duration_type: "seconds", duration_value: null, target: null, notes: "" }];
 const formatDuration = (seconds: number) => `${Math.floor(seconds / 3600)} h ${String(Math.floor(seconds % 3600 / 60)).padStart(2, "0")} min`;
 function flattenSteps(steps: Step[], prefix = ""): { key: string; label: string; detail: string; depth: number }[] {
   return steps.flatMap((step, index) => {
@@ -48,13 +48,7 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
       <aside className="workout-list"><h2>Biblioteca <span>{workouts.length}</span></h2>{workouts.length ? workouts.map((item) => <Link key={item.id} className={`workout-list-item${item.id === selected?.id ? " selected" : ""}`} href={`/workouts?workout=${encodeURIComponent(item.id)}`}><strong>{item.name}</strong><span>{sports.find(([key]) => key === item.sport)?.[1] ?? item.sport} · revisión {item.revision}</span></Link>) : <p>Aún no hay workouts guardados.</p>}</aside>
       <div className="workout-main">
         <section className="workout-panel"><div className="workout-panel-heading"><div><p className="section-kicker">{selected ? `Revisión ${selected.revision}` : "Borrador nuevo"}</p><h2>{selected ? "Editar workout" : "Crear workout"}</h2></div>{selected ? <span className="workout-source">Solo local</span> : null}</div>
-          <form action={saveWorkout} className="workout-form"><input type="hidden" name="workout_id" value={selected?.id ?? ""} />
-            <label>Nombre<input name="name" required maxLength={120} defaultValue={selected?.name ?? ""} placeholder="Ej. 4 × 4 min a umbral" /></label>
-            <label>Disciplina<select name="sport" defaultValue={selected?.sport ?? "running"}>{sports.map(([key, label]) => <option value={key} key={key}>{label}</option>)}</select></label>
-            <label>Pasos estructurados <span>JSON editable · segundos o metros</span><textarea name="steps_json" required spellCheck={false} defaultValue={JSON.stringify(steps, null, 2)} /></label>
-            <p className="workout-hint">Tipos: warmup, interval, recovery, cooldown, open y repeat. La duración usa segundos o metros; fuerza también admite repeticiones y requiere <code>category</code> y <code>exercise_name</code> Garmin por ejercicio. Los bloques repeat contienen <code>repeat_count</code> y <code>steps</code>.</p>
-            <div className="workout-actions"><button type="submit">{selected ? "Guardar revisión" : "Crear workout"}</button></div>
-          </form>
+          <WorkoutEditor workoutId={selected?.id ?? ""} initialName={selected?.name ?? ""} initialSport={(selected?.sport ?? "running") as "road_cycling" | "mountain_biking" | "running" | "strength" | "mobility"} initialSteps={steps as Step[]} />
           {selected ? <form action={deleteWorkout} className="workout-delete-form"><input type="hidden" name="workout_id" value={selected.id} /><button className="workout-delete" type="submit">Eliminar workout</button></form> : null}
         </section>
         <section className="workout-panel workout-preview" aria-labelledby="preview-title"><div className="workout-panel-heading"><div><p className="section-kicker">Revisión local {preview ? `· #${preview.revision}` : ""}</p><h2 id="preview-title">Vista previa</h2></div><span className="preview-status">{preview ? preview.valid ? "Estructura válida" : "Requiere datos" : "Guarda para previsualizar"}</span></div>

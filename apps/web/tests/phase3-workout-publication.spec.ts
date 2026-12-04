@@ -4,6 +4,7 @@ test("mobile workout preview confirms a synthetic publication and shows each ste
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/workouts");
   await page.getByLabel("Nombre").fill("Prueba sintética de intervalos");
+  await page.getByLabel("Valor Paso 1").fill("600");
   await page.getByRole("button", { name: "Crear workout" }).click();
 
   await expect(page.getByRole("heading", { name: "Vista previa" })).toBeVisible();
