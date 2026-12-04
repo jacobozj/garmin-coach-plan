@@ -172,3 +172,38 @@ def test_local_workouts_migration_is_reversible(monkeypatch, tmp_path):
         tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
         assert "workouts" not in tables
         assert "workout_revisions" not in tables
+
+
+def test_planned_session_workout_link_migration_preserves_existing_sessions(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'planned-session-workout-link.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0013")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO training_plans
+                (id, account_id, name, start_date, end_date, status, source, revision, created_at, updated_at)
+            VALUES ('plan-1', 'demo', 'Plan', '2026-12-01', '2026-12-31', 'planned', 'manual', 1,
+                    '2026-12-01T00:00:00', '2026-12-01T00:00:00')
+        """))
+        db.execute(text("""
+            INSERT INTO planned_sessions
+                (id, plan_id, account_id, title, sport, local_date, status, source, revision, created_at, updated_at)
+            VALUES ('session-1', 'plan-1', 'demo', 'Carrera', 'running', '2026-12-08', 'planned', 'manual', 1,
+                    '2026-12-01T00:00:00', '2026-12-01T00:00:00')
+        """))
+
+    command.upgrade(config, "0014")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info('planned_sessions')"))}
+        foreign_keys = {row[2] for row in db.execute(text("PRAGMA foreign_key_list('planned_sessions')"))}
+        assert "workout_id" in columns
+        assert "workouts" in foreign_keys
+        assert db.execute(text("SELECT workout_id FROM planned_sessions WHERE id='session-1'")).scalar() is None
+
+    command.downgrade(config, "0013")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info('planned_sessions')"))}
+        assert "workout_id" not in columns
+        assert db.execute(text("SELECT title FROM planned_sessions WHERE id='session-1'")).scalar() == "Carrera"

@@ -13,7 +13,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .athlete_profile import Sport
-from .persistence.models import AthleteProfile, Workout, WorkoutRevision
+from .persistence.models import AthleteProfile, PlannedSession, PlannedSessionRevision, TrainingPlan, Workout, WorkoutRevision
 
 
 class WorkoutTarget(BaseModel):
@@ -282,6 +282,13 @@ def create_workout_router(sessions: sessionmaker[Session], account_id: str) -> A
         now = datetime.now(timezone.utc)
         with sessions.begin() as db:
             row = _owned(db, account_id, workout_id)
+            incompatible = db.scalar(select(PlannedSession.id).where(
+                PlannedSession.workout_id == workout_id,
+                PlannedSession.account_id == account_id,
+                PlannedSession.sport != payload.sport,
+            ))
+            if incompatible is not None:
+                raise HTTPException(status_code=409, detail="Desvincula las sesiones incompatibles antes de cambiar la disciplina")
             db.add(WorkoutRevision(workout_id=row.id, account_id=account_id, revision=row.revision,
                                    snapshot_json=_snapshot(row), changed_at=now))
             row.name, row.sport = payload.name, payload.sport
@@ -292,8 +299,35 @@ def create_workout_router(sessions: sessionmaker[Session], account_id: str) -> A
 
     @router.delete("/{workout_id}")
     def delete_workout(workout_id: str) -> dict:
+        now = datetime.now(timezone.utc)
         with sessions.begin() as db:
             row = _owned(db, account_id, workout_id)
+            linked_sessions = db.scalars(select(PlannedSession).where(
+                PlannedSession.workout_id == workout_id, PlannedSession.account_id == account_id,
+            )).all()
+            for planned in linked_sessions:
+                db.add(PlannedSessionRevision(
+                    session_id=planned.id, plan_id=planned.plan_id, account_id=account_id,
+                    revision=planned.revision,
+                    snapshot_json={
+                        "id": planned.id, "plan_id": planned.plan_id, "title": planned.title,
+                        "sport": planned.sport, "local_date": planned.local_date.isoformat(),
+                        "start_time": planned.start_time.isoformat(timespec="minutes") if planned.start_time else None,
+                        "duration_minutes": planned.duration_minutes, "status": planned.status,
+                        "notes": planned.notes, "matched_activity_id": planned.matched_activity_id,
+                        "workout_id": planned.workout_id, "source": planned.source,
+                        "revision": planned.revision,
+                        "created_at": planned.created_at.isoformat(), "updated_at": planned.updated_at.isoformat(),
+                    },
+                    changed_at=now,
+                ))
+                planned.workout_id = None
+                planned.revision += 1
+                planned.updated_at = now
+                plan = db.get(TrainingPlan, planned.plan_id)
+                if plan is not None:
+                    plan.revision += 1
+                    plan.updated_at = now
             db.execute(delete(WorkoutRevision).where(WorkoutRevision.workout_id == workout_id,
                                                      WorkoutRevision.account_id == account_id))
             db.delete(row)
