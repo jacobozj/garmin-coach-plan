@@ -3,6 +3,8 @@
 import asyncio
 import json
 import logging
+import math
+import numbers
 import os
 import sys
 from contextlib import AsyncExitStack
@@ -242,6 +244,11 @@ def _contains_expected_fields(expected: Any, actual: Any) -> bool:
         return isinstance(actual, list) and len(expected) == len(actual) and all(
             _contains_expected_fields(wanted, got) for wanted, got in zip(expected, actual)
         )
+    if (isinstance(expected, numbers.Real) and not isinstance(expected, bool)
+            and isinstance(actual, numbers.Real) and not isinstance(actual, bool)):
+        # Garmin Connect persists some numeric workout targets as single precision,
+        # so exact float equality can reject the workout that was just uploaded.
+        return math.isclose(float(expected), float(actual), rel_tol=1e-8, abs_tol=1e-7)
     return expected == actual
 
 
