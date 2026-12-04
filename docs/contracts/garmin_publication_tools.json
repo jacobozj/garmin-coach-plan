@@ -1,0 +1,142 @@
+{
+  "upstream_sha": "a2ca5fcac34524b83814fe2fcf3d479f8a75983f",
+  "transport": "stdio",
+  "authentication": "none; isolated empty token directory",
+  "operations_called": [
+    "initialize",
+    "tools/list"
+  ],
+  "tools": [
+    {
+      "name": "get_devices",
+      "input_schema": {
+        "properties": {},
+        "title": "get_devicesArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_scheduled_workouts",
+      "input_schema": {
+        "properties": {
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ],
+        "title": "get_scheduled_workoutsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_workout_by_id",
+      "input_schema": {
+        "properties": {
+          "workout_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Workout Id"
+          },
+          "raw": {
+            "default": false,
+            "title": "Raw",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "workout_id"
+        ],
+        "title": "get_workout_by_idArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_workouts",
+      "input_schema": {
+        "properties": {},
+        "title": "get_workoutsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "push_workout_to_device",
+      "input_schema": {
+        "properties": {
+          "workout_id": {
+            "title": "Workout Id",
+            "type": "integer"
+          },
+          "device_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Device Id"
+          }
+        },
+        "required": [
+          "workout_id"
+        ],
+        "title": "push_workout_to_deviceArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "schedule_workout",
+      "input_schema": {
+        "properties": {
+          "workout_id": {
+            "title": "Workout Id",
+            "type": "integer"
+          },
+          "calendar_date": {
+            "title": "Calendar Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workout_id",
+          "calendar_date"
+        ],
+        "title": "schedule_workoutArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "upload_workout",
+      "input_schema": {
+        "properties": {
+          "workout_data": {
+            "additionalProperties": true,
+            "title": "Workout Data",
+            "type": "object"
+          }
+        },
+        "required": [
+          "workout_data"
+        ],
+        "title": "upload_workoutArguments",
+        "type": "object"
+      }
+    }
+  ]
+}
