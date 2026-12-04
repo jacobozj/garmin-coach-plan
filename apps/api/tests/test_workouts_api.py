@@ -1,3 +1,6 @@
+import asyncio
+
+import httpx
 from fastapi.testclient import TestClient
 
 from apps.api.app.garmin.demo import DemoGarminGateway
@@ -6,11 +9,11 @@ from apps.api.app.persistence.database import make_session_factory
 from apps.api.app.persistence.models import Base
 
 
-def make_client(tmp_path, monkeypatch):
+def make_client(tmp_path, monkeypatch, gateway=None):
     monkeypatch.setenv("GARMIN_MODE", "demo")
     sessions = make_session_factory(f"sqlite:///{tmp_path / 'workouts.db'}")
     Base.metadata.create_all(sessions.kw["bind"])
-    return TestClient(create_app(DemoGarminGateway(), sessions))
+    return TestClient(create_app(DemoGarminGateway(), sessions, publication_gateway=gateway or DemoGarminGateway()))
 
 
 def test_workout_crud_revision_and_preview_flags_missing_hr_zone(tmp_path, monkeypatch):
@@ -120,3 +123,208 @@ def test_workout_rejects_implicit_units_and_invalid_repeat_tree(tmp_path, monkey
     assert client.post("/api/workouts", json={**root, "steps": [{"kind": "interval", "duration_value": 60}]}).status_code == 422
     assert client.post("/api/workouts", json={**root, "steps": [{"kind": "repeat", "repeat_count": 3, "steps": []}]}).status_code == 422
     assert client.post("/api/workouts", json={**root, "steps": [{"kind": "interval", "duration_type": "seconds", "duration_value": 60, "duration_unit": "seconds"}]}).status_code == 422
+
+
+def _publication_request(client, name="Publicable", device_id="synthetic-watch-1", calendar_date="2026-12-10",
+                         idempotency_key="local-workout-revision-1"):
+    workout = client.post("/api/workouts", json={"name": name, "sport": "running", "steps": [
+        {"kind": "interval", "duration_type": "seconds", "duration_value": 600},
+    ]}).json()["workout"]
+    preview = client.get(f"/api/workouts/{workout['id']}/preview").json()
+    request = {"confirm": True, "revision": workout["revision"], "preview_hash": preview["preview_hash"],
+               "idempotency_key": idempotency_key, "calendar_date": calendar_date, "device_id": device_id}
+    return workout["id"], request
+
+
+def test_simulated_publication_is_confirmed_and_idempotent_across_double_submit(tmp_path, monkeypatch):
+    class SlowUploadGateway(DemoGarminGateway):
+        async def create_workout(self, dto, idempotency_key):
+            await asyncio.sleep(0.03)
+            return await super().create_workout(dto, idempotency_key)
+
+    gateway = SlowUploadGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(client)
+    async def submit_twice():
+        transport = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
+            return await asyncio.gather(
+                async_client.post(f"/api/workouts/{workout_id}/publish", json=request),
+                async_client.post(f"/api/workouts/{workout_id}/publish", json=request),
+            )
+    first, second = asyncio.run(submit_twice())
+    assert first.status_code == second.status_code == 200
+    operation = first.json()
+    assert second.json()["id"] == operation["id"]
+    assert operation["state"] == "device_requested"
+    assert operation["external_effect"] is False
+    assert operation["steps"]["upload"]["status"] == "uploaded"
+    assert operation["steps"]["schedule"]["status"] == "scheduled"
+    assert operation["steps"]["device"]["status"] == "requested"
+    assert operation["steps"]["device"]["delivery_confirmed"] is False
+    assert len(gateway.simulated_workouts) == len(gateway.simulated_schedules) == len(gateway.simulated_device_requests) == 1
+    assert gateway.write_call_counts == {"upload": 1, "schedule": 1, "device": 1}
+
+
+def test_publication_timeout_reconciles_created_workout_before_retry(tmp_path, monkeypatch):
+    class TimeoutAfterCreateGateway(DemoGarminGateway):
+        timeout_next_upload = True
+
+        async def create_workout(self, dto, idempotency_key):
+            result = await super().create_workout(dto, idempotency_key)
+            if self.timeout_next_upload:
+                self.timeout_next_upload = False
+                raise TimeoutError("synthetic timeout after remote effect")
+            return result
+
+    gateway = TimeoutAfterCreateGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(client, device_id=None, calendar_date=None,
+                                                idempotency_key="timeout-operation-key")
+    first = client.post(f"/api/workouts/{workout_id}/publish", json=request).json()
+    assert first["state"] == "unknown"
+    assert first["steps"]["upload"]["status"] == "unknown"
+    retried = client.post(f"/api/publications/{first['id']}/retry").json()
+    assert retried["state"] == "uploaded"
+    assert retried["steps"]["upload"]["workout_id"] == next(iter(gateway.simulated_workouts.values()))["workout_id"]
+    assert gateway.write_call_counts["upload"] == 1
+    assert len(gateway.simulated_workouts) == 1
+
+
+def test_publication_schedule_timeout_reconciles_same_calendar_entry(tmp_path, monkeypatch):
+    class TimeoutAfterScheduleGateway(DemoGarminGateway):
+        timeout_next_schedule = True
+
+        async def schedule_workout(self, external_workout_id, calendar_date, idempotency_key):
+            result = await super().schedule_workout(external_workout_id, calendar_date, idempotency_key)
+            if self.timeout_next_schedule:
+                self.timeout_next_schedule = False
+                raise TimeoutError("synthetic timeout after schedule")
+            return result
+
+    gateway = TimeoutAfterScheduleGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(client, device_id=None, idempotency_key="schedule-timeout-key")
+    first = client.post(f"/api/workouts/{workout_id}/publish", json=request).json()
+    assert first["steps"]["upload"]["status"] == "uploaded"
+    assert first["steps"]["schedule"]["status"] == "unknown"
+    retried = client.post(f"/api/publications/{first['id']}/retry").json()
+    assert retried["steps"]["schedule"]["status"] == "scheduled"
+    assert retried["steps"]["schedule"]["scheduled_workout_id"] == next(iter(gateway.simulated_schedules.values()))["scheduled_workout_id"]
+    assert gateway.write_call_counts == {"upload": 1, "schedule": 1, "device": 0}
+    assert len(gateway.simulated_schedules) == 1
+
+
+def test_device_failure_retry_does_not_recreate_or_reschedule_workout(tmp_path, monkeypatch):
+    class FailDeviceOnceGateway(DemoGarminGateway):
+        device_attempts = 0
+
+        async def send_workout_to_device(self, external_workout_id, device_id, idempotency_key):
+            self.device_attempts += 1
+            if self.device_attempts == 1:
+                raise RuntimeError("synthetic device rejection")
+            await asyncio.sleep(0.03)
+            return await super().send_workout_to_device(external_workout_id, device_id, idempotency_key)
+
+    gateway = FailDeviceOnceGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(client, idempotency_key="device-retry-operation")
+    first = client.post(f"/api/workouts/{workout_id}/publish", json=request).json()
+    assert first["state"] == "failed"
+    assert first["steps"]["upload"]["status"] == "uploaded"
+    assert first["steps"]["schedule"]["status"] == "scheduled"
+    assert first["steps"]["device"]["status"] == "failed"
+    async def retry_twice():
+        transport = httpx.ASGITransport(app=client.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://test") as async_client:
+            return await asyncio.gather(
+                async_client.post(f"/api/publications/{first['id']}/retry"),
+                async_client.post(f"/api/publications/{first['id']}/retry"),
+            )
+    retried, retried_again = [response.json() for response in asyncio.run(retry_twice())]
+    assert retried["state"] == retried_again["state"] == "device_requested"
+    assert gateway.write_call_counts == {"upload": 1, "schedule": 1, "device": 1}
+    assert len(gateway.simulated_workouts) == len(gateway.simulated_schedules) == len(gateway.simulated_device_requests) == 1
+
+
+def test_device_timeout_reconciles_accepted_request_without_resending(tmp_path, monkeypatch):
+    class TimeoutAfterDeviceGateway(DemoGarminGateway):
+        timeout_next_device = True
+
+        async def send_workout_to_device(self, external_workout_id, device_id, idempotency_key):
+            result = await super().send_workout_to_device(external_workout_id, device_id, idempotency_key)
+            if self.timeout_next_device:
+                self.timeout_next_device = False
+                raise TimeoutError("synthetic timeout after accepted request")
+            return result
+
+    gateway = TimeoutAfterDeviceGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(client, idempotency_key="device-timeout-operation")
+    first = client.post(f"/api/workouts/{workout_id}/publish", json=request).json()
+    assert first["steps"]["upload"]["status"] == "uploaded"
+    assert first["steps"]["schedule"]["status"] == "scheduled"
+    assert first["steps"]["device"]["status"] == "unknown"
+    retried = client.post(f"/api/publications/{first['id']}/retry").json()
+    assert retried["steps"]["device"]["status"] == "requested"
+    assert retried["steps"]["device"]["request_id"] == next(iter(gateway.simulated_device_requests.values()))["device_request_id"]
+    assert gateway.write_call_counts == {"upload": 1, "schedule": 1, "device": 1}
+    assert len(gateway.simulated_workouts) == len(gateway.simulated_schedules) == len(gateway.simulated_device_requests) == 1
+
+
+def test_simulated_publication_requires_confirmation_and_current_preview(tmp_path, monkeypatch):
+    client = make_client(tmp_path, monkeypatch)
+    workout_id, request = _publication_request(client, device_id=None, calendar_date=None,
+                                                idempotency_key="confirmation-required-key")
+    request["confirm"] = False
+    assert client.post(f"/api/workouts/{workout_id}/publish", json=request).status_code == 400
+    request["confirm"] = True
+    request["preview_hash"] = "0" * 64
+    assert client.post(f"/api/workouts/{workout_id}/publish", json=request).status_code == 409
+
+
+def test_idempotency_key_cannot_be_reused_for_another_workout(tmp_path, monkeypatch):
+    gateway = DemoGarminGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(client, device_id=None, calendar_date=None,
+                                                idempotency_key="reused-across-workouts")
+    assert client.post(f"/api/workouts/{workout_id}/publish", json=request).status_code == 200
+    other_id, other_request = _publication_request(client, device_id=None, calendar_date=None,
+                                                    idempotency_key="reused-across-workouts")
+    assert client.get(f"/api/workouts/{other_id}/preview").json()["preview_hash"] == request["preview_hash"]
+    assert client.post(f"/api/workouts/{other_id}/publish", json=other_request).status_code == 409
+    assert len(gateway.simulated_workouts) == 1
+
+
+def test_rescheduling_same_revision_reuses_one_synthetic_workout_id(tmp_path, monkeypatch):
+    gateway = DemoGarminGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(client, device_id=None, calendar_date="2026-12-10",
+                                                idempotency_key="schedule-date-one")
+    first = client.post(f"/api/workouts/{workout_id}/publish", json=request).json()
+    second_request = {**request, "calendar_date": "2026-12-11", "idempotency_key": "schedule-date-two"}
+    second = client.post(f"/api/workouts/{workout_id}/publish", json=second_request).json()
+    assert first["steps"]["upload"]["workout_id"] == second["steps"]["upload"]["workout_id"]
+    assert first["steps"]["schedule"]["scheduled_workout_id"] != second["steps"]["schedule"]["scheduled_workout_id"]
+    assert len(gateway.simulated_workouts) == 1
+    assert len(gateway.simulated_schedules) == 2
+
+
+def test_real_mode_simulation_uses_isolated_gateway_without_real_writes(tmp_path, monkeypatch):
+    monkeypatch.setenv("GARMIN_MODE", "real")
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'real-mode.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    gateway = DemoGarminGateway()
+    client = TestClient(create_app(gateway, sessions, publication_gateway=DemoGarminGateway()))
+    workout = client.post("/api/workouts", json={"name": "Run", "sport": "running", "steps": [
+        {"kind": "interval", "duration_type": "seconds", "duration_value": 300},
+    ]}).json()["workout"]
+    preview = client.get(f"/api/workouts/{workout['id']}/preview").json()
+    response = client.post(f"/api/workouts/{workout['id']}/publish", json={
+        "confirm": True, "revision": workout["revision"], "preview_hash": preview["preview_hash"],
+        "idempotency_key": "real-mode-is-disabled",
+    })
+    assert response.status_code == 200
+    assert response.json()["external_effect"] is False
+    assert response.json()["steps"]["upload"]["workout_id"].startswith("demo-workout-")
+    assert gateway.write_call_counts == {"upload": 0, "schedule": 0, "device": 0}

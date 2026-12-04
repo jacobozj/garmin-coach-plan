@@ -18,10 +18,11 @@ from .garmin.demo import DemoGarminGateway, SYNTHETIC_CONNECT_IQ_APP_ID
 from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
 from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields, empty_power_result, mapping_hash
-from .garmin.gateway import GarminGateway, GarminUnavailable
+from .garmin.gateway import GarminGateway, GarminUnavailable, WorkoutPublicationGateway
 from .garmin.mcp_client import LocalMcpGarminGateway
 from .overview import activity_overview
 from .planning_api import create_planning_router
+from .publication_api import create_publication_router
 from .workout_api import create_workout_router
 from .persistence.database import make_session_factory
 from .persistence.models import Activity, AthleteProfile, DailyMetric, RecoverySyncJob, SyncJob
@@ -48,6 +49,7 @@ def activity_dict(row: Activity) -> dict:
 def create_app(
     gateway: GarminGateway | None = None,
     sessions: sessionmaker[Session] | None = None,
+    publication_gateway: WorkoutPublicationGateway | None = None,
 ) -> FastAPI:
     mode = os.getenv("GARMIN_MODE", "demo").lower()
     if mode not in {"demo", "real"}:
@@ -62,6 +64,8 @@ def create_app(
         gateway = (
             DemoGarminGateway() if mode == "demo" else LocalMcpGarminGateway()
         )
+    if publication_gateway is None:
+        publication_gateway = DemoGarminGateway()
     sessions = sessions or make_session_factory()
     account_id = "demo" if mode == "demo" else "primary"
     sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
@@ -158,6 +162,9 @@ def create_app(
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
     app.include_router(create_planning_router(sessions, account_id, sync.zone))
     app.include_router(create_workout_router(sessions, account_id))
+    # Synthetic publication is isolated from the live Garmin gateway in every mode.
+    app.state.synthetic_publication_gateway = publication_gateway
+    app.include_router(create_publication_router(sessions, account_id, publication_gateway, True))
 
     @app.middleware("http")
     async def require_internal_token(request: Request, call_next):

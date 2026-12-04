@@ -1,6 +1,8 @@
 """Local structured workout authoring and deterministic preview; no Garmin calls."""
 
 from datetime import datetime, timezone
+import hashlib
+import json
 import re
 from typing import Literal
 from uuid import uuid4
@@ -315,11 +317,16 @@ def create_workout_router(sessions: sessionmaker[Session], account_id: str) -> A
             garmin_dto, translation_issues = _garmin_preview(row.name, row.sport, steps)
             issues.extend(translation_issues)
             duration_seconds, flags = _duration_preview(steps)
+            preview_dto = garmin_dto if not issues else None
+            preview_hash = None
+            if preview_dto is not None:
+                canonical = json.dumps(preview_dto, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                preview_hash = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
             return {"workout_id": row.id, "revision": row.revision, "valid": not issues,
                     "issues": issues, "flags": flags, "known_duration_seconds": duration_seconds,
                     "duration_complete": not flags, "steps": steps,
-                    "garmin_translation": "preview_ready" if not issues and garmin_dto else "blocked",
-                    "garmin_dto_preview": garmin_dto if not issues else None,
+                    "garmin_translation": "preview_ready" if preview_dto else "blocked",
+                    "garmin_dto_preview": preview_dto, "preview_hash": preview_hash,
                     "external_effect": False}
 
     return router

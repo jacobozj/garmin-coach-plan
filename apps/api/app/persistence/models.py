@@ -183,3 +183,30 @@ class WorkoutRevision(Base):
     revision: Mapped[int] = mapped_column(Integer)
     snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON)
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class WorkoutPublication(Base):
+    __tablename__ = "workout_publications"
+    __table_args__ = (UniqueConstraint("account_id", "idempotency_key", name="uq_workout_publication_idempotency"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    workout_id: Mapped[str] = mapped_column(String(36), index=True)
+    revision: Mapped[int] = mapped_column(Integer)
+    idempotency_key: Mapped[str] = mapped_column(String(128))
+    request_hash: Mapped[str] = mapped_column(String(64))
+    dto_hash: Mapped[str] = mapped_column(String(64))
+    dto_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    calendar_date: Mapped[date | None] = mapped_column(Date)
+    device_id: Mapped[str | None] = mapped_column(String(120))
+    state: Mapped[str] = mapped_column(String(32), index=True)
+    upload_status: Mapped[str] = mapped_column(String(24))
+    schedule_status: Mapped[str] = mapped_column(String(24))
+    device_status: Mapped[str] = mapped_column(String(24))
+    external_workout_id: Mapped[str | None] = mapped_column(String(128))
+    external_schedule_id: Mapped[str | None] = mapped_column(String(128))
+    device_request_id: Mapped[str | None] = mapped_column(String(128))
+    last_error_code: Mapped[str | None] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
