@@ -532,7 +532,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [x] Modelos y registro manual de ejercicios, series, repeticiones, descansos y movilidad.
 - [x] Mapper/preview Garmin auditado, validación local y registro durable de operaciones simuladas.
 - [x] Simulación de publicación, agenda y solicitud a dispositivo con confirmación y reconciliación local; los IDs son sintéticos y no hay escritura Garmin real.
-- [ ] Adaptador de escritura Garmin real con verificación externa; requiere autorización concreta antes de cualquier prueba real.
+- [x] Adaptador de escritura Garmin real con verificación externa; prueba manual autorizada confirmó creación, reconciliación tras redondeo numérico y aparición en calendario.
 - [x] Importación de actividad: soporte no disponible en el SHA fijado; estado y limitación documentados, sin éxito simulado.
 **Salida:** el usuario crea una sesión, revisa y confirma; se muestra ID externo y estado real sin duplicación ante retries.
 
