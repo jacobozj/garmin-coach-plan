@@ -163,8 +163,15 @@ export type RecoveryPage = {
 
 export type ConnectionStatus = {
   mode: "demo" | "real";
+  mcp_state?: "starting" | "ready" | "unavailable" | "stopped" | "not_applicable";
   mcp_ready: boolean;
   mcp_connecting: boolean;
+  mcp_last_operation?: string | null;
+  mcp_last_duration_ms?: number | null;
+  mcp_last_success_at?: string | null;
+  mcp_last_failure_at?: string | null;
+  mcp_last_error_code?: "startup_failed" | "request_failed" | "tool_error" | null;
+  garmin_auth_status?: "unverified" | "not_applicable";
   garmin_tokens_present: boolean;
 };
 

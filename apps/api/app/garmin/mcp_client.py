@@ -8,8 +8,9 @@ import numbers
 import os
 import sys
 from contextlib import AsyncExitStack
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 from mcp import ClientSession, StdioServerParameters
@@ -24,6 +25,35 @@ logger = logging.getLogger(__name__)
 
 READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_activity_fit_messages,get_activity_power_fit,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
 PUBLICATION_ALLOWLIST = "get_workouts,get_workout_by_id,get_scheduled_workouts,upload_workout,schedule_workout"
+MCP_OPERATION_LABELS = frozenset({
+    "initialize", "tools_list", "activities", "activity_detail", "activity_splits", "activity_fit",
+    "recovery_summary", "profile", "workout_reconciliation", "workout_upload", "workout_schedule", "other",
+})
+MCP_TOOL_LABELS = {
+    "get_activities": "activities",
+    "get_activity": "activity_detail",
+    "get_activity_splits": "activity_splits",
+    "get_activity_fit_messages": "activity_fit",
+    "get_activity_power_fit": "activity_fit",
+    "get_sleep_summary": "recovery_summary",
+    "get_full_name": "profile",
+    "get_user_profile": "profile",
+    "get_unit_system": "profile",
+    "get_heart_rate_zones": "profile",
+    "get_workouts": "workout_reconciliation",
+    "get_workout_by_id": "workout_reconciliation",
+    "get_scheduled_workouts": "workout_reconciliation",
+    "upload_workout": "workout_upload",
+    "schedule_workout": "workout_schedule",
+}
+
+
+def _operation_label(method: str, args: tuple[Any, ...]) -> str:
+    if method == "list_tools":
+        return "tools_list"
+    if method == "call_tool" and args and isinstance(args[0], str):
+        return MCP_TOOL_LABELS.get(args[0], "other")
+    return "other"
 
 
 def _read_error(message: str) -> GarminUnavailable:
@@ -52,10 +82,35 @@ class LocalMcpGarminGateway:
         self._stack: AsyncExitStack | None = None
         self._session: ClientSession | None = None
         self._lock = asyncio.Lock()
+        self._mcp_state = "stopped"
+        self._last_operation: str | None = None
+        self._last_duration_ms: float | None = None
+        self._last_success_at: datetime | None = None
+        self._last_failure_at: datetime | None = None
+        self._last_error_code: str | None = None
+        self._garmin_auth_status = "unverified"
+
+    def _record_success(self, operation: str, duration_ms: float) -> None:
+        self._mcp_state = "ready"
+        self._last_operation = operation
+        self._last_duration_ms = round(max(0.0, duration_ms), 1)
+        self._last_success_at = datetime.now(timezone.utc)
+        self._last_error_code = None
+
+    def _record_failure(self, error_code: str, operation: str, duration_ms: float) -> None:
+        self._mcp_state = "unavailable"
+        self._last_operation = operation
+        self._last_duration_ms = round(max(0.0, duration_ms), 1)
+        self._last_failure_at = datetime.now(timezone.utc)
+        self._last_error_code = error_code
 
     async def start(self) -> None:
         if self._session is not None:
             return
+        self._mcp_state = "starting"
+        self._garmin_auth_status = "unverified"
+        operation = "initialize"
+        started_at = perf_counter()
         env = os.environ.copy()
         for key in ("GARMIN_EMAIL", "GARMIN_PASSWORD", "GARMIN_EMAIL_FILE", "GARMIN_PASSWORD_FILE"):
             env.pop(key, None)
@@ -69,40 +124,88 @@ class LocalMcpGarminGateway:
             session = await stack.enter_async_context(ClientSession(read, write))
             await session.initialize()
         except asyncio.CancelledError:
-            await stack.aclose()
+            try:
+                await stack.aclose()
+            except Exception as close_exc:
+                logger.warning("Garmin MCP startup cleanup failed: %s", type(close_exc).__name__)
+            finally:
+                self._mcp_state = "stopped"
             raise
         except Exception as exc:
-            await stack.aclose()
+            try:
+                await stack.aclose()
+            except Exception as close_exc:
+                logger.warning("Garmin MCP startup cleanup failed: %s", type(close_exc).__name__)
+            self._record_failure("startup_failed", operation, (perf_counter() - started_at) * 1000)
             logger.warning("Garmin MCP startup failed: %s", type(exc).__name__)
             raise GarminUnavailable("No se pudo iniciar Garmin MCP local") from exc
         self._stack = stack
         self._session = session
+        self._record_success(operation, (perf_counter() - started_at) * 1000)
 
     async def close(self) -> None:
         stack, self._stack = self._stack, None
         self._session = None
-        if stack is not None:
-            await stack.aclose()
+        try:
+            if stack is not None:
+                await stack.aclose()
+        finally:
+            self._mcp_state = "stopped"
+            self._garmin_auth_status = "unverified"
 
     def connection_status(self) -> dict[str, Any]:
         return {
-            "mcp_ready": self._session is not None,
+            "mcp_state": self._mcp_state,
+            "mcp_ready": self._mcp_state == "ready" and self._session is not None,
+            "mcp_last_operation": self._last_operation,
+            "mcp_last_duration_ms": self._last_duration_ms,
+            "mcp_last_success_at": self._last_success_at.isoformat() if self._last_success_at else None,
+            "mcp_last_failure_at": self._last_failure_at.isoformat() if self._last_failure_at else None,
+            "mcp_last_error_code": self._last_error_code,
+            "garmin_auth_status": self._garmin_auth_status,
+            # This is filesystem presence only; it does not validate Garmin authentication.
             "garmin_tokens_present": (self.token_dir / "garmin_tokens.json").is_file(),
         }
 
     async def _request(self, method: str, *args: Any) -> Any:
         if self._session is None:
             raise GarminUnavailable("Garmin MCP local no está disponible; instala el extra [garmin] y reinicia la API")
+        if method not in {"list_tools", "call_tool"}:
+            raise ValueError("Unsupported MCP operation")
+        operation = _operation_label(method, args)
+        if operation not in MCP_OPERATION_LABELS:
+            operation = "other"
+        started_at = perf_counter()
         try:
             async with self._lock:
                 if method == "list_tools":
-                    return await self._session.list_tools()
-                if method == "call_tool":
-                    return await self._session.call_tool(*args)
+                    result = await self._session.list_tools()
+                else:
+                    result = await self._session.call_tool(*args)
+        except asyncio.CancelledError:
+            raise
         except Exception as exc:
+            stack, self._stack = self._stack, None
+            self._session = None
+            self._record_failure("request_failed", operation, (perf_counter() - started_at) * 1000)
+            self._garmin_auth_status = "unverified"
+            if stack is not None:
+                try:
+                    await stack.aclose()
+                except Exception as close_exc:
+                    logger.warning("Garmin MCP cleanup failed: %s", type(close_exc).__name__)
             logger.warning("Garmin MCP request failed: %s", type(exc).__name__)
             raise GarminUnavailable("Garmin MCP no disponible o no autenticado") from exc
-        raise ValueError("Unsupported MCP operation")
+        duration_ms = (perf_counter() - started_at) * 1000
+        if method == "call_tool" and bool(getattr(result, "isError", False)):
+            self._last_operation = operation
+            self._last_duration_ms = round(max(0.0, duration_ms), 1)
+            self._last_failure_at = datetime.now(timezone.utc)
+            self._last_error_code = "tool_error"
+            self._garmin_auth_status = "unverified"
+        else:
+            self._record_success(operation, duration_ms)
+        return result
 
     async def capabilities(self) -> list[Capability]:
         result = await self._request("list_tools")

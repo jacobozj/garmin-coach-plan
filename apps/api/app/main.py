@@ -223,7 +223,12 @@ def create_app(
                 **gateway.connection_status(),
                 "mcp_connecting": mcp_start_task is not None and not mcp_start_task.done(),
             }
-        return {"mode": "demo", "mcp_ready": False, "mcp_connecting": False, "garmin_tokens_present": False}
+        return {
+            "mode": "demo", "mcp_state": "not_applicable", "mcp_ready": False, "mcp_connecting": False,
+            "mcp_last_operation": None, "mcp_last_duration_ms": None,
+            "mcp_last_success_at": None, "mcp_last_failure_at": None, "mcp_last_error_code": None,
+            "garmin_auth_status": "not_applicable", "garmin_tokens_present": False,
+        }
 
     @app.get("/api/cache-status")
     def cache_status() -> dict:
