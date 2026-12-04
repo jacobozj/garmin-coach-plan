@@ -32,12 +32,12 @@ class PublishRequest(BaseModel):
     device_id: str | None = Field(default=None, min_length=1, max_length=120)
 
 
-def publication_dict(row: WorkoutPublication) -> dict:
+def publication_dict(row: WorkoutPublication, external_effect: bool = False) -> dict:
     return {
         "id": row.id, "workout_id": row.workout_id, "revision": row.revision,
         "state": row.state, "idempotency_key": row.idempotency_key,
         "payload_hash": row.dto_hash, "attempts": row.attempts,
-        "external_effect": False, "last_error_code": row.last_error_code,
+        "external_effect": external_effect, "last_error_code": row.last_error_code,
         "steps": {
             "upload": {"status": row.upload_status, "workout_id": row.external_workout_id},
             "schedule": {"status": row.schedule_status, "scheduled_workout_id": row.external_schedule_id,
@@ -104,8 +104,16 @@ def create_publication_router(
 
         if op.upload_status != "uploaded":
             try:
-                result = await gateway.find_created_workout(upload_key)
+                result = await gateway.find_created_workout(op.dto_json, upload_key)
                 if result is None:
+                    previous_attempt_may_have_written = (
+                        op.upload_status == "unknown"
+                        or (getattr(gateway, "external_effect", False)
+                            and op.upload_status == "pending" and op.attempts > 1)
+                    )
+                    if previous_attempt_may_have_written:
+                        return update_row(operation_id, upload_status="unknown",
+                                          last_error_code="upload_requires_manual_reconciliation")
                     result = await gateway.create_workout(op.dto_json, upload_key)
                 external_id = result.get("workout_id") if result.get("status") == "success" else None
                 if not external_id:
@@ -115,13 +123,18 @@ def create_publication_router(
             except TimeoutError:
                 return update_row(operation_id, upload_status="unknown", last_error_code="upload_timeout")
             except Exception:
+                if (op.upload_status == "unknown"
+                        or (getattr(gateway, "external_effect", False)
+                            and op.upload_status == "pending" and op.attempts > 1)):
+                    return update_row(operation_id, upload_status="unknown",
+                                      last_error_code="upload_requires_manual_reconciliation")
                 return update_row(operation_id, upload_status="failed", last_error_code="upload_failed")
 
         op = get_row(operation_id)
         if op.calendar_date and op.schedule_status != "scheduled":
             schedule_key = f"{op.workout_id}:{op.revision}:{op.dto_hash}:schedule:{op.calendar_date.isoformat()}"
             try:
-                result = await gateway.find_scheduled_workout(schedule_key)
+                result = await gateway.find_scheduled_workout(op.external_workout_id, op.calendar_date, schedule_key)
                 if result is None:
                     result = await gateway.schedule_workout(op.external_workout_id, op.calendar_date, schedule_key)
                 schedule_id = result.get("scheduled_workout_id") if result.get("status") == "success" else None
@@ -131,6 +144,9 @@ def create_publication_router(
             except TimeoutError:
                 return update_row(operation_id, schedule_status="unknown", last_error_code="schedule_timeout")
             except Exception:
+                if getattr(gateway, "external_effect", False):
+                    return update_row(operation_id, schedule_status="unknown",
+                                      last_error_code="schedule_requires_manual_reconciliation")
                 return update_row(operation_id, schedule_status="failed", last_error_code="schedule_failed")
 
         op = get_row(operation_id)
@@ -139,6 +155,9 @@ def create_publication_router(
             try:
                 result = await gateway.find_device_request(device_key)
                 if result is None:
+                    if op.device_status == "unknown" and not getattr(gateway, "retry_unknown_device_safe", True):
+                        return update_row(operation_id, device_status="unknown",
+                                          last_error_code="device_requires_manual_reconciliation")
                     result = await gateway.send_workout_to_device(op.external_workout_id, op.device_id, device_key)
                 request_id = result.get("device_request_id") if result.get("status") == "accepted" else None
                 if not request_id:
@@ -155,10 +174,31 @@ def create_publication_router(
                    "send_workout_to_device", "find_device_request")
         return all(callable(getattr(gateway, name, None)) for name in methods)
 
+    def publication_view(row: WorkoutPublication) -> dict:
+        return publication_dict(row, bool(getattr(gateway, "external_effect", False)))
+
+    @router.get("/api/publication-mode")
+    def get_publication_mode() -> dict:
+        external = bool(getattr(gateway, "external_effect", False))
+        available = publisher_available()
+        if hasattr(gateway, "connection_status"):
+            status = gateway.connection_status()
+            available = available and bool(status.get("mcp_ready"))
+            if external:
+                available = available and bool(status.get("garmin_tokens_present"))
+        return {
+            "mode": "garmin" if external else "simulation",
+            "external_effect": external,
+            "supports_device_delivery": bool(getattr(gateway, "supports_device_delivery", False)),
+            "available": available,
+        }
+
     @router.post("/api/workouts/{workout_id}/publish")
     async def publish(workout_id: str, payload: PublishRequest) -> dict:
         if not simulation_enabled or not publisher_available():
-            raise HTTPException(status_code=409, detail="La publicación solo está habilitada con el gateway simulado")
+            raise HTTPException(status_code=409, detail="La publicación no está disponible en esta configuración")
+        if payload.device_id and not getattr(gateway, "supports_device_delivery", False):
+            raise HTTPException(status_code=409, detail="El envío directo al reloj no se puede reconciliar con seguridad; agenda el workout para sincronización automática")
         if not payload.confirm:
             raise HTTPException(status_code=400, detail="Confirma la vista previa antes de continuar")
         with sessions() as db:
@@ -191,7 +231,7 @@ def create_publication_router(
                     if row.request_hash != request_hash:
                         raise HTTPException(status_code=409, detail="La clave de idempotencia ya se usó con otro preview")
                     operation_id = row.id
-                    return publication_dict(row)
+                    return publication_view(row)
                 else:
                     now = datetime.now(timezone.utc)
                     operation_id = str(uuid4())
@@ -206,11 +246,11 @@ def create_publication_router(
                         external_workout_id=None, external_schedule_id=None, device_request_id=None,
                         last_error_code=None, attempts=0, created_at=now, updated_at=now)
                     db.add(row)
-            return publication_dict(await advance(operation_id))
+            return publication_view(await advance(operation_id))
 
     @router.get("/api/publications/{operation_id}")
     async def get_publication(operation_id: str) -> dict:
-        return publication_dict(get_row(operation_id))
+        return publication_view(get_row(operation_id))
 
     @router.post("/api/publications/{operation_id}/retry")
     async def retry_publication(operation_id: str) -> dict:
@@ -218,12 +258,12 @@ def create_publication_router(
             raise HTTPException(status_code=409, detail="El reintento simulado no está habilitado")
         row = get_row(operation_id)
         if row.state not in {"pending_upload", "unknown", "failed"}:
-            return publication_dict(row)
+            return publication_view(row)
         lock = await lock_for(row.idempotency_key)
         async with lock:
             row = get_row(operation_id)
             if row.state not in {"pending_upload", "unknown", "failed"}:
-                return publication_dict(row)
-            return publication_dict(await advance(operation_id))
+                return publication_view(row)
+            return publication_view(await advance(operation_id))
 
     return router

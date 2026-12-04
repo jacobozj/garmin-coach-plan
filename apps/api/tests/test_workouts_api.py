@@ -1,9 +1,11 @@
 import asyncio
 
 import httpx
+import pytest
 from fastapi.testclient import TestClient
 
 from apps.api.app.garmin.demo import DemoGarminGateway
+from apps.api.app.garmin.mcp_client import LocalMcpWorkoutPublicationGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
 from apps.api.app.persistence.models import Base
@@ -189,6 +191,68 @@ def test_publication_timeout_reconciles_created_workout_before_retry(tmp_path, m
     assert retried["steps"]["upload"]["workout_id"] == next(iter(gateway.simulated_workouts.values()))["workout_id"]
     assert gateway.write_call_counts["upload"] == 1
     assert len(gateway.simulated_workouts) == 1
+
+
+def test_real_publication_unknown_timeout_never_creates_a_second_workout(tmp_path, monkeypatch):
+    class AmbiguousExternalGateway(DemoGarminGateway):
+        external_effect = True
+        supports_device_delivery = False
+        create_attempts = 0
+
+        async def find_created_workout(self, dto, idempotency_key):
+            return None
+
+        async def create_workout(self, dto, idempotency_key):
+            self.create_attempts += 1
+            raise TimeoutError("synthetic ambiguous external outcome")
+
+    gateway = AmbiguousExternalGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    mode = client.get("/api/publication-mode").json()
+    assert mode == {"mode": "garmin", "external_effect": True,
+                    "supports_device_delivery": False, "available": True}
+    workout_id, request = _publication_request(client, device_id=None, calendar_date=None,
+                                                idempotency_key="external-timeout-key")
+    first = client.post(f"/api/workouts/{workout_id}/publish", json=request).json()
+    assert first["external_effect"] is True
+    assert first["state"] == "unknown"
+    retried = client.post(f"/api/publications/{first['id']}/retry").json()
+    assert retried["state"] == "unknown"
+    assert retried["last_error_code"] == "upload_requires_manual_reconciliation"
+    assert gateway.create_attempts == 1
+
+
+def test_real_publication_rejects_unreconcilable_device_push_before_writing(tmp_path, monkeypatch):
+    class ExternalGateway(DemoGarminGateway):
+        external_effect = True
+        supports_device_delivery = False
+        create_attempts = 0
+
+        async def create_workout(self, dto, idempotency_key):
+            self.create_attempts += 1
+            return await super().create_workout(dto, idempotency_key)
+
+    gateway = ExternalGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(client, idempotency_key="external-device-key")
+    response = client.post(f"/api/workouts/{workout_id}/publish", json=request)
+    assert response.status_code == 409
+    assert "no se puede reconciliar" in response.json()["detail"]
+    assert gateway.create_attempts == 0
+
+
+def test_real_workout_writes_are_opt_in_and_local_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("GARMIN_MODE", "real")
+    monkeypatch.setenv("APP_ENV", "local")
+    monkeypatch.setenv("GARMIN_WORKOUT_WRITES_ENABLED", "true")
+    sessions = make_session_factory(f"sqlite:///{tmp_path / 'write-opt-in.db'}")
+    Base.metadata.create_all(sessions.kw["bind"])
+    app = create_app(sessions=sessions)
+    assert isinstance(app.state.synthetic_publication_gateway, LocalMcpWorkoutPublicationGateway)
+
+    monkeypatch.setenv("GARMIN_MODE", "demo")
+    with pytest.raises(ValueError, match="GARMIN_MODE=real"):
+        create_app(sessions=sessions)
 
 
 def test_publication_schedule_timeout_reconciles_same_calendar_entry(tmp_path, monkeypatch):
