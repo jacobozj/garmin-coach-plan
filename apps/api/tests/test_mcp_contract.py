@@ -164,6 +164,38 @@ def test_publication_gateway_reconciles_only_an_exact_matching_workout(tmp_path)
     assert all(name != "upload_workout" for name, _ in gateway.calls)
 
 
+def test_workout_reconciliation_tolerates_garmin_float32_rounding(tmp_path):
+    dto = {
+        "workoutName": "Run pace target",
+        "workoutSegments": [{"workoutSteps": [{
+            "targetValueOne": 3.5714285714285716,
+            "targetValueTwo": 4.166666666666667,
+        }]}],
+    }
+
+    class FakePublicationGateway(LocalMcpWorkoutPublicationGateway):
+        def __init__(self):
+            super().__init__(tmp_path)
+
+        async def _publication_text(self, tool_name, arguments):
+            if tool_name == "get_workouts":
+                return json.dumps({"workouts": [{"id": 456, "name": dto["workoutName"]}]})
+            if tool_name == "get_workout_by_id":
+                persisted = {
+                    "workoutName": dto["workoutName"],
+                    "workoutSegments": [{"workoutSteps": [{
+                        "targetValueOne": 3.5714286,
+                        "targetValueTwo": 4.1666667,
+                    }]}],
+                }
+                return json.dumps(persisted)
+            raise AssertionError(f"Unexpected tool call: {tool_name}")
+
+    gateway = FakePublicationGateway()
+    result = asyncio.run(gateway.find_created_workout(dto, "float-rounding-key"))
+    assert result == {"status": "success", "workout_id": "456"}
+
+
 def test_publication_gateway_verifies_calendar_entry_after_scheduling(tmp_path):
     from datetime import date
 
