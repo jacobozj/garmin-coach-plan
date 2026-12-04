@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import ipaddress
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from stat import S_ISREG
+from typing import Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request
@@ -17,6 +20,50 @@ PUBLICATION_STATES = ("pending_upload", "uploaded", "scheduled", "device_request
 UPLOAD_STATES = ("pending", "uploaded", "failed", "unknown")
 SCHEDULE_STATES = ("pending", "scheduled", "failed", "unknown", "skipped")
 DEVICE_STATES = ("pending", "requested", "failed", "unknown", "skipped")
+
+
+def _unavailable_storage(reason: str) -> dict[str, int | str | None]:
+    return {
+        "status": "unavailable",
+        "reason": reason,
+        "sqlite_main_file_bytes": None,
+        "sqlite_wal_file_bytes": None,
+        "total_sqlite_file_bytes": None,
+    }
+
+
+def storage_footprint(bind: Any) -> dict[str, int | str | None]:
+    """Return current SQLite main/WAL file sizes, never the database path."""
+    if getattr(getattr(bind, "dialect", None), "name", None) != "sqlite":
+        return _unavailable_storage("non_sqlite")
+    database = getattr(getattr(bind, "url", None), "database", None)
+    if not database or database == ":memory:" or database.startswith("file:"):
+        return _unavailable_storage("in_memory_or_uri")
+
+    main_path = Path(database)
+    wal_path = Path(f"{database}-wal")
+    try:
+        main_stat = main_path.stat()
+        if not S_ISREG(main_stat.st_mode):
+            return _unavailable_storage("stat_error")
+        main_bytes = main_stat.st_size
+        try:
+            wal_stat = wal_path.stat()
+            if not S_ISREG(wal_stat.st_mode):
+                return _unavailable_storage("stat_error")
+            wal_bytes = wal_stat.st_size
+        except FileNotFoundError:
+            wal_bytes = 0
+    except (OSError, ValueError):
+        return _unavailable_storage("stat_error")
+
+    return {
+        "status": "available",
+        "reason": None,
+        "sqlite_main_file_bytes": main_bytes,
+        "sqlite_wal_file_bytes": wal_bytes,
+        "total_sqlite_file_bytes": main_bytes + wal_bytes,
+    }
 
 
 def _status_counts(db: Session, model: type, field_name: str, account_id: str,
@@ -60,6 +107,7 @@ def operational_summary(db: Session, account_id: str, now: datetime | None = Non
         "recovery_sync": {"total": sum(recovery.values()), "by_status": recovery},
         "publications": {"total": sum(publications["state"].values()), "by_state": publications["state"],
                          "component_status_counts": {key: value for key, value in publications.items() if key != "state"}},
+        "database_files": storage_footprint(db.get_bind()),
         "storage": "computed_on_request; no telemetry rows persisted",
     }
 
