@@ -82,3 +82,164 @@ def test_activity_splits_migration_upgrades_and_downgrades_without_losing_activi
         assert "splits_json" not in columns
         assert "splits_loaded_at" not in columns
         assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
+
+
+def test_athlete_profile_migration_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'profile-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0008")
+    sessions = make_session_factory(url)
+
+    command.upgrade(config, "0009")
+    with sessions.begin() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "athlete_profiles" in tables
+        db.execute(text("""
+            INSERT INTO athlete_profiles (account_id, profile_json, source, updated_at)
+            VALUES ('demo', '{}', 'user_declared', :updated_at)
+        """), {"updated_at": utc_now()})
+
+    command.downgrade(config, "0008")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "athlete_profiles" not in tables
+
+
+def test_training_plan_migration_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'planning-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0009")
+    sessions = make_session_factory(url)
+
+    command.upgrade(config, "0010")
+    with sessions.begin() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert {"training_plans", "planned_sessions", "planned_session_revisions"} <= tables
+        db.execute(text("""
+            INSERT INTO training_plans
+                (id, account_id, name, start_date, end_date, status, source, revision, created_at, updated_at)
+            VALUES
+                ('plan-test', 'demo', 'Sintético', '2026-12-01', '2026-12-07', 'draft', 'manual', 1, :now, :now)
+        """), {"now": utc_now()})
+
+    command.downgrade(config, "0009")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "training_plans" not in tables
+        assert "planned_sessions" not in tables
+        assert "planned_session_revisions" not in tables
+
+
+def test_planned_exercises_migration_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'exercises-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0010")
+    sessions = make_session_factory(url)
+    command.upgrade(config, "0011")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "planned_exercises" in tables
+    command.downgrade(config, "0010")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "planned_exercises" not in tables
+
+
+def test_local_workouts_migration_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'workouts-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0011")
+    sessions = make_session_factory(url)
+    command.upgrade(config, "0012")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert {"workouts", "workout_revisions"} <= tables
+    command.upgrade(config, "0013")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "workout_publications" in tables
+    command.downgrade(config, "0012")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "workout_publications" not in tables
+        assert {"workouts", "workout_revisions"} <= tables
+    command.downgrade(config, "0011")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "workouts" not in tables
+        assert "workout_revisions" not in tables
+
+
+def test_planned_session_workout_link_migration_preserves_existing_sessions(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'planned-session-workout-link.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0013")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO training_plans
+                (id, account_id, name, start_date, end_date, status, source, revision, created_at, updated_at)
+            VALUES ('plan-1', 'demo', 'Plan', '2026-12-01', '2026-12-31', 'planned', 'manual', 1,
+                    '2026-12-01T00:00:00', '2026-12-01T00:00:00')
+        """))
+        db.execute(text("""
+            INSERT INTO planned_sessions
+                (id, plan_id, account_id, title, sport, local_date, status, source, revision, created_at, updated_at)
+            VALUES ('session-1', 'plan-1', 'demo', 'Carrera', 'running', '2026-12-08', 'planned', 'manual', 1,
+                    '2026-12-01T00:00:00', '2026-12-01T00:00:00')
+        """))
+
+    command.upgrade(config, "0014")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info('planned_sessions')"))}
+        foreign_keys = {row[2] for row in db.execute(text("PRAGMA foreign_key_list('planned_sessions')"))}
+        assert "workout_id" in columns
+        assert "workouts" in foreign_keys
+        assert db.execute(text("SELECT workout_id FROM planned_sessions WHERE id='session-1'")).scalar() is None
+
+    command.downgrade(config, "0013")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info('planned_sessions')"))}
+        assert "workout_id" not in columns
+        assert db.execute(text("SELECT title FROM planned_sessions WHERE id='session-1'")).scalar() == "Carrera"
+
+
+def test_publication_event_migration_preserves_operations_and_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'publication-events-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0015")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO workout_publications
+                (id, account_id, workout_id, revision, idempotency_key, request_hash, dto_hash, dto_json,
+                 calendar_date, device_id, state, upload_status, schedule_status, device_status,
+                 external_workout_id, external_schedule_id, device_request_id, last_error_code, attempts,
+                 created_at, updated_at)
+            VALUES
+                ('operation-1', 'demo', 'workout-1', 1, 'synthetic-key', 'a', 'b', '{}', NULL, NULL,
+                 'unknown', 'unknown', 'skipped', 'skipped', NULL, NULL, NULL, 'upload_timeout', 1,
+                 '2026-12-01T00:00:00', '2026-12-01T00:00:00')
+        """))
+
+    command.upgrade(config, "head")
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO workout_publication_events
+                (account_id, publication_id, component, from_status, to_status, attempt, error_code, occurred_at)
+            VALUES ('demo', 'operation-1', 'upload', 'pending', 'unknown', 1, 'upload_timeout', :occurred_at)
+        """), {"occurred_at": utc_now()})
+        assert db.execute(text("SELECT count(*) FROM workout_publication_events")).scalar() == 1
+        assert db.execute(text("SELECT state FROM workout_publications WHERE id='operation-1'")).scalar() == "unknown"
+
+    command.downgrade(config, "0015")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "workout_publication_events" not in tables
+        assert db.execute(text("SELECT state FROM workout_publications WHERE id='operation-1'")).scalar() == "unknown"

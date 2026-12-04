@@ -6,7 +6,11 @@ from types import SimpleNamespace
 import pytest
 
 from apps.api.app.garmin.gateway import GarminUnavailable
-from apps.api.app.garmin.mcp_client import LocalMcpGarminGateway
+from apps.api.app.garmin.mcp_client import (
+    LocalMcpGarminGateway,
+    LocalMcpWorkoutPublicationGateway,
+    PUBLICATION_ALLOWLIST,
+)
 
 
 SNAPSHOT = Path(__file__).resolve().parents[3] / "docs/contracts/garmin_read_tools.json"
@@ -25,6 +29,17 @@ def test_pinned_upstream_read_schema():
     assert fit["properties"]["message_offset"]["type"] == "integer"
     assert fit["properties"]["message_limit"]["type"] == "integer"
     assert "upload_workout" not in schemas
+
+
+def test_pinned_upstream_publication_schema_is_snapshotted():
+    snapshot = json.loads((SNAPSHOT.parent / "garmin_publication_tools.json").read_text(encoding="utf-8"))
+    assert snapshot["upstream_sha"] == "a2ca5fcac34524b83814fe2fcf3d479f8a75983f"
+    schemas = {tool["name"]: tool["input_schema"] for tool in snapshot["tools"]}
+    assert schemas["upload_workout"]["required"] == ["workout_data"]
+    assert schemas["schedule_workout"]["required"] == ["workout_id", "calendar_date"]
+    assert schemas["get_scheduled_workouts"]["required"] == ["start_date", "end_date"]
+    assert "push_workout_to_device" in schemas  # audited, intentionally not enabled by the adapter
+    assert "push_workout_to_device" not in PUBLICATION_ALLOWLIST
 
 
 def test_gateway_maps_real_tool_result_without_exposing_mutations(tmp_path):
@@ -92,6 +107,121 @@ def test_mcp_error_flag_uses_same_safe_error_mapping(tmp_path):
     with pytest.raises(GarminUnavailable, match="limitó las solicitudes") as error:
         asyncio.run(FailedGateway(tmp_path).list_activities(0, 1))
     assert "private details" not in str(error.value)
+
+
+def test_publication_gateway_verifies_created_workout_before_success(tmp_path):
+    dto = {
+        "workoutName": "Run test",
+        "sportType": {"sportTypeId": 1, "sportTypeKey": "running"},
+        "workoutSegments": [{"segmentOrder": 1, "workoutSteps": [
+            {"type": "ExecutableStepDTO", "stepOrder": 1,
+             "endCondition": {"conditionTypeId": 2, "conditionTypeKey": "time"},
+             "endConditionValue": 300.0},
+        ]}],
+    }
+
+    class FakePublicationGateway(LocalMcpWorkoutPublicationGateway):
+        def __init__(self):
+            super().__init__(tmp_path)
+            self.calls = []
+
+        async def _publication_text(self, tool_name, arguments):
+            self.calls.append((tool_name, arguments))
+            if tool_name == "get_workouts":
+                return "No workouts found."
+            if tool_name == "upload_workout":
+                return json.dumps({"status": "success", "workout_id": 12345})
+            if tool_name == "get_workout_by_id":
+                return json.dumps({**dto, "workoutId": 12345, "ownerId": "server metadata"})
+            raise AssertionError(f"Unexpected tool call: {tool_name}")
+
+    gateway = FakePublicationGateway()
+    result = asyncio.run(gateway.create_workout(dto, "stable-key"))
+    assert result == {"status": "success", "workout_id": "12345"}
+    assert [name for name, _ in gateway.calls] == ["get_workouts", "upload_workout", "get_workout_by_id"]
+    assert gateway.calls[1][1] == {"workout_data": dto}
+
+
+def test_publication_gateway_reconciles_only_an_exact_matching_workout(tmp_path):
+    dto = {"workoutName": "Run test", "workoutSegments": [{"workoutSteps": []}]}
+
+    class FakePublicationGateway(LocalMcpWorkoutPublicationGateway):
+        def __init__(self):
+            super().__init__(tmp_path)
+            self.calls = []
+
+        async def _publication_text(self, tool_name, arguments):
+            self.calls.append((tool_name, arguments))
+            if tool_name == "get_workouts":
+                return json.dumps({"workouts": [{"id": 345, "name": dto["workoutName"]}]})
+            if tool_name == "get_workout_by_id":
+                return json.dumps({**dto, "workoutId": 345})
+            raise AssertionError(f"Unexpected tool call: {tool_name}")
+
+    gateway = FakePublicationGateway()
+    result = asyncio.run(gateway.find_created_workout(dto, "key"))
+    assert result == {"status": "success", "workout_id": "345"}
+    assert all(name != "upload_workout" for name, _ in gateway.calls)
+
+
+def test_workout_reconciliation_tolerates_garmin_float32_rounding(tmp_path):
+    dto = {
+        "workoutName": "Run pace target",
+        "workoutSegments": [{"workoutSteps": [{
+            "targetValueOne": 3.5714285714285716,
+            "targetValueTwo": 4.166666666666667,
+        }]}],
+    }
+
+    class FakePublicationGateway(LocalMcpWorkoutPublicationGateway):
+        def __init__(self):
+            super().__init__(tmp_path)
+
+        async def _publication_text(self, tool_name, arguments):
+            if tool_name == "get_workouts":
+                return json.dumps({"workouts": [{"id": 456, "name": dto["workoutName"]}]})
+            if tool_name == "get_workout_by_id":
+                persisted = {
+                    "workoutName": dto["workoutName"],
+                    "workoutSegments": [{"workoutSteps": [{
+                        "targetValueOne": 3.5714286,
+                        "targetValueTwo": 4.1666667,
+                    }]}],
+                }
+                return json.dumps(persisted)
+            raise AssertionError(f"Unexpected tool call: {tool_name}")
+
+    gateway = FakePublicationGateway()
+    result = asyncio.run(gateway.find_created_workout(dto, "float-rounding-key"))
+    assert result == {"status": "success", "workout_id": "456"}
+
+
+def test_publication_gateway_verifies_calendar_entry_after_scheduling(tmp_path):
+    from datetime import date
+
+    class FakePublicationGateway(LocalMcpWorkoutPublicationGateway):
+        def __init__(self):
+            super().__init__(tmp_path)
+            self.calls = []
+
+        async def _publication_text(self, tool_name, arguments):
+            self.calls.append((tool_name, arguments))
+            if tool_name == "get_scheduled_workouts" and len(self.calls) == 1:
+                return "No workouts scheduled between 2026-12-10 and 2026-12-10."
+            if tool_name == "schedule_workout":
+                return json.dumps({"status": "success", "workout_id": 123, "scheduled_date": "2026-12-10"})
+            if tool_name == "get_scheduled_workouts":
+                return json.dumps({"scheduled_workouts": [{
+                    "workout_id": 123, "scheduled_workout_id": 456, "date": "2026-12-10",
+                }]})
+            raise AssertionError(f"Unexpected tool call: {tool_name}")
+
+    gateway = FakePublicationGateway()
+    result = asyncio.run(gateway.schedule_workout("123", date(2026, 12, 10), "schedule-key"))
+    assert result == {"status": "success", "scheduled_workout_id": "456"}
+    assert [name for name, _ in gateway.calls] == [
+        "get_scheduled_workouts", "schedule_workout", "get_scheduled_workouts",
+    ]
 
 
 def test_empty_page_text_must_match_requested_cursor(tmp_path):

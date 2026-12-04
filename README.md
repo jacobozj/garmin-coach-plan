@@ -12,6 +12,14 @@ Desde PowerShell, en la raíz del proyecto y con el entorno virtual ya creado:
 
 La API queda disponible en `http://127.0.0.1:8000`; su documentación interactiva está en `http://127.0.0.1:8000/docs` y el estado básico en `http://127.0.0.1:8000/healthz`. Mantén la terminal abierta mientras uses la aplicación y presiona `Ctrl+C` para detener el servidor.
 
+## Fase 3 — perfil local
+
+El primer corte de planificación añade `GET /api/profile` y `PUT /api/profile` para guardar perfil, zonas y disponibilidad semanal declarados por el usuario. No consulta ni escribe en Garmin. El contrato y la reversión de la migración están documentados en [docs/athlete-profile.md](docs/athlete-profile.md).
+
+La vista `/plan` permite crear un plan local y organizar una semana con sesiones de ruta, MTB, running, fuerza, movilidad o descanso. Mover, posponer, completar o eliminar una sesión conserva revisiones locales; una actividad realizada solo se vincula mediante confirmación manual. La migración `0010`, el contrato y sus límites están en [docs/planning-calendar-api.md](docs/planning-calendar-api.md). Ninguna acción del calendario llama a Garmin MCP.
+
+La API también permite crear y editar workouts estructurados con pasos, bloques repetidos, unidades explícitas y revisión local. `/workouts` incluye plantillas para las cinco disciplinas y un editor visual de pasos; cada plantilla crea una copia editable. `GET /api/workouts/{id}/preview` calcula duración conocida y genera localmente un DTO Garmin para los casos auditados; incompatibilidades o bases ausentes bloquean el DTO. Las sesiones del plan pueden enlazarse con workouts de su misma disciplina. Por defecto, la publicación sigue en modo simulado. Las escrituras reales solo se habilitan localmente con `GARMIN_MODE=real` y `GARMIN_WORKOUT_WRITES_ENABLED=true`; la interfaz vuelve a mostrar el preview y requiere confirmación explícita. La agenda se verifica en Garmin Connect antes de registrar éxito. El envío directo al reloj está desactivado porque no tiene reconciliación segura. Ver [contrato y límites](docs/upstream.md) y [docs/workouts-api.md](docs/workouts-api.md).
+
 ## Probar la interfaz en modo demo
 
 Requiere Python 3.12+ y Node.js 22. Abrir PowerShell en la raíz del proyecto y usar dos terminales:
@@ -91,7 +99,7 @@ El botón «Revisar todo el historial de actividades» vuelve a recorrer todas l
 Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/sync/history'
 ```
 
-Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica las migraciones pendientes. La migración `0003` añade a cada job la fecha más antigua alcanzada y `0005` registra si una revisión es histórica. Antes de actualizar una base con datos reales, detén la API y haz una copia privada de `data/garmin_real.db` fuera del repositorio. Con la API detenida, `python -m alembic downgrade 0004` revierte solo `0005` y pierde el modo de los jobs existentes; `downgrade 0002` elimina además el campo de progreso y las tablas de recuperación de `0004`.
+Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica las migraciones pendientes. Antes de actualizar una base real, crea y valida un backup fuera del repositorio con la utilidad documentada en [docs/sqlite-backup-restore.md](docs/sqlite-backup-restore.md). Los downgrades Alembic pueden eliminar datos; no los uses como procedimiento normal de recuperación. El contrato de backup, restauración aislada y migración hacia delante también está en esa guía.
 
 ## Recuperación diaria inicial
 

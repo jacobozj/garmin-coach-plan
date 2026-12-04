@@ -16,20 +16,40 @@ export type ActivityPage = {
   activities: Activity[];
 };
 
-export type ActivityOverview = {
+export type AnalyticsMetric = {
+  value: number | null;
+  unit: string;
+  sample_count: number;
+  eligible_count: number;
+  coverage_percent: number;
+  source: string;
+  available?: boolean;
+  reason?: string;
+  basis?: string;
+  interpretation?: string;
+};
+
+export type AnalyticsSummary = {
   mode: "demo" | "real";
   source: "synthetic" | "garmin";
+  timezone: string;
   start_date: string;
   end_date: string;
   activity_count: number;
-  sports: {
-    sport: string;
+  disciplines: Record<string, {
     activity_count: number;
-    duration_seconds: number | null;
-    duration_count: number;
-    distance_meters: number | null;
-    distance_count: number;
-  }[];
+    duration_seconds: AnalyticsMetric;
+    distance_meters: AnalyticsMetric;
+    recorded_duration_pace_seconds_per_km?: AnalyticsMetric;
+    executed_set_volume?: AnalyticsMetric;
+    plan_adherence?: {
+      completed_sessions: number;
+      eligible_sessions: number;
+      percent: number | null;
+      unit: "percent";
+      source: string;
+    };
+  }>;
 };
 
 export type ActivityDetail = {
@@ -77,6 +97,22 @@ export type ActivityPower = {
   status: "unsupported" | "unloaded" | "loaded" | "empty";
   loaded_at: string | null;
   summary: ActivityPowerSummary | null;
+  power_curve?: {
+    status: "loaded" | "empty" | "invalid_cache";
+    source: "synthetic_fixture" | "garmin_fit_original";
+    selected_field_source: "fit_standard" | "connect_iq" | null;
+    excluded_source_sample_count: number;
+    unit: "W";
+    record_count: number;
+    sample_count: number;
+    coverage_percent: number;
+    invalid_sample_count: number;
+    duplicate_timestamp_count: number;
+    gap_count: number;
+    median_interval_seconds: number | null;
+    method: string;
+    points: { duration_seconds: number; max_average_watts: number | null; qualifying_windows: number }[];
+  } | null;
   developer_field_candidates: {
     application_id: string | null;
     developer_data_index: number;
@@ -127,8 +163,15 @@ export type RecoveryPage = {
 
 export type ConnectionStatus = {
   mode: "demo" | "real";
+  mcp_state?: "starting" | "ready" | "unavailable" | "stopped" | "not_applicable";
   mcp_ready: boolean;
   mcp_connecting: boolean;
+  mcp_last_operation?: string | null;
+  mcp_last_duration_ms?: number | null;
+  mcp_last_success_at?: string | null;
+  mcp_last_failure_at?: string | null;
+  mcp_last_error_code?: "startup_failed" | "request_failed" | "tool_error" | null;
+  garmin_auth_status?: "unverified" | "not_applicable";
   garmin_tokens_present: boolean;
 };
 
@@ -138,6 +181,80 @@ export type CacheStatus = {
   activities_last_success: string | null;
   recovery_last_success: string | null;
 };
+
+export type ProfileSport = "road_cycling" | "mountain_biking" | "running" | "strength" | "mobility";
+export type TrainingZone = {
+  sport: ProfileSport;
+  metric: "heart_rate_bpm" | "power_watts" | "pace_seconds_per_km";
+  name: string;
+  minimum: number;
+  maximum: number;
+  source: "user_declared";
+  effective_from: string | null;
+};
+export type AthleteProfile = {
+  display_name: string | null;
+  timezone: string;
+  unit_system: "metric" | "imperial";
+  goal: string | null;
+  ftp_watts: number | null;
+  max_heart_rate_bpm: number | null;
+  sensors: ("heart_rate" | "power_meter" | "cadence" | "running_dynamics" | "sleep_tracking")[];
+  zones: TrainingZone[];
+  availability: { weekday: number; available_minutes: number; preferred_sports: ProfileSport[] }[];
+};
+export type AthleteProfileResponse = {
+  profile: AthleteProfile | null;
+  source: "user_declared" | null;
+  updated_at: string | null;
+};
+
+export type PlannedSport = ProfileSport;
+export type PlannedSession = {
+  id: string;
+  plan_id: string;
+  title: string;
+  sport: PlannedSport | null;
+  local_date: string;
+  start_time: string | null;
+  duration_minutes: number | null;
+  status: "draft" | "planned" | "rest" | "postponed" | "completed";
+  notes: string | null;
+  source: "manual";
+  revision: number;
+  matched_activity_id: string | null;
+  workout_id: string | null;
+};
+export type LocalWorkout = { id: string; name: string; sport: PlannedSport; revision: number; steps: unknown[]; updated_at: string };
+export type TrainingPlan = {
+  id: string;
+  name: string;
+  goal: string | null;
+  start_date: string;
+  end_date: string;
+  status: "draft" | "planned";
+  revision: number;
+  source: "manual";
+  sessions?: PlannedSession[];
+};
+export type TrainingPlanPage = { timezone: string; plans: TrainingPlan[] };
+export type TrainingPlanResponse = { timezone: string; plan: TrainingPlan; sessions: PlannedSession[] };
+export type TrainingPlanCreated = { timezone: string; plan: TrainingPlan };
+export type PlannedExercise = {
+  id: string;
+  session_id: string;
+  ordinal: number;
+  name: string;
+  body_region: string | null;
+  instructions: string | null;
+  sets: number | null;
+  repetitions: number | null;
+  load_kg: number | null;
+  duration_seconds: number | null;
+  rest_seconds: number | null;
+  source: "manual";
+};
+export type PlannedExerciseList = { timezone: string; session_id: string; exercises: PlannedExercise[] };
 
 const base = process.env.API_BASE_URL ?? "http://127.0.0.1:8000";
 

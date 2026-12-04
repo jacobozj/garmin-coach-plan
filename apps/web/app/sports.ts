@@ -1,5 +1,6 @@
 export const sportNames: Record<string, string> = {
   cycling: "Ciclismo",
+  road_cycling: "Ciclismo de ruta",
   road_biking: "Ruta",
   mountain_biking: "MTB",
   running: "Running",

@@ -30,6 +30,26 @@ class GarminGateway(Protocol):
     async def get_sleep_summary(self, day: date) -> dict[str, Any] | None: ...
 
 
+class WorkoutPublicationGateway(Protocol):
+    """Publication boundary for simulated or explicitly enabled Garmin writes."""
+
+    async def create_workout(self, dto: dict[str, Any], idempotency_key: str) -> dict[str, Any]: ...
+
+    async def find_created_workout(self, dto: dict[str, Any],
+                                   idempotency_key: str) -> dict[str, Any] | None: ...
+
+    async def schedule_workout(self, external_workout_id: str, calendar_date: date,
+                               idempotency_key: str) -> dict[str, Any]: ...
+
+    async def find_scheduled_workout(self, external_workout_id: str, calendar_date: date,
+                                     idempotency_key: str) -> dict[str, Any] | None: ...
+
+    async def send_workout_to_device(self, external_workout_id: str, device_id: str,
+                                     idempotency_key: str) -> dict[str, Any]: ...
+
+    async def find_device_request(self, idempotency_key: str) -> dict[str, Any] | None: ...
+
+
 READ_TOOLS = frozenset({
     "get_activities", "get_activity", "get_full_name", "get_user_profile",
     "get_unit_system", "get_heart_rate_zones", "get_sleep_summary", "get_activity_splits",

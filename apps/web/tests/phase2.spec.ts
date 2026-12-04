@@ -39,7 +39,7 @@ test.describe.serial("recorrido demo de fase 2", () => {
     const overview = page.getByRole("region", { name: "Tu actividad por deporte" });
     await expect(overview.locator(".overview-sport")).toHaveCount(5);
     const strength = overview.locator(".overview-sport").filter({ has: page.getByRole("heading", { name: "Fuerza" }) });
-    await expect(strength.getByText("Cobertura: tiempo 1/1")).toBeVisible();
+    await expect(strength.getByText(/Cobertura 1\/1 · 100%/)).toBeVisible();
     await expect(strength.getByText("Distancia registrada")).toHaveCount(0);
     await overview.screenshot({ path: "test-results/desktop-overview.png" });
 
@@ -71,6 +71,19 @@ test.describe.serial("recorrido demo de fase 2", () => {
     await page.goto("/");
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    const plan = page.getByRole("link", { name: "Plan", exact: true });
+    await expect(plan).toBeFocused();
+    expect(await plan.evaluate((element) => getComputedStyle(element).outlineWidth)).not.toBe("0px");
+    await page.keyboard.press("Tab");
+    const workouts = page.getByRole("link", { name: "Workouts", exact: true });
+    await expect(workouts).toBeFocused();
+    await page.keyboard.press("Tab");
+    const reports = page.getByRole("link", { name: "Reportes", exact: true });
+    await expect(reports).toBeFocused();
+    expect(await reports.evaluate((element) => getComputedStyle(element).outlineWidth)).not.toBe("0px");
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Perfil", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
     const sync = page.getByRole("button", { name: /Sincronizar actividades/ });
     await expect(sync).toBeFocused();

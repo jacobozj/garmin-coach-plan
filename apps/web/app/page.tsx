@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiFetch, type ActivityOverview, type ActivityPage, type CacheStatus, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
+import { apiFetch, type ActivityPage, type AnalyticsSummary, type CacheStatus, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
 import { startHistorySync, startOlderRecoverySync, startSync } from "./actions";
 import { OverviewPanel } from "./overview-panel";
 import { RecoveryPanel } from "./recovery-panel";
@@ -48,7 +48,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     apiFetch<RecoveryPage>("/api/recovery/recent?days=28"),
     apiFetch<ConnectionStatus>("/api/connection"),
     apiFetch<CacheStatus>("/api/cache-status"),
-    apiFetch<ActivityOverview>("/api/overview?days=28"),
+    apiFetch<AnalyticsSummary>("/api/analytics/summary"),
   ]);
   const page = pageResult.status === "fulfilled" ? pageResult.value : null;
   const job = jobResult.status === "fulfilled" ? jobResult.value : null;
@@ -65,7 +65,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       <header className="topbar">
         <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
         <div className="brand-name">Garmin Coach</div>
-        <span className="topbar-tag">Tu espacio de entrenamiento</span>
+        <nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/workouts">Workouts</Link><Link href="/reports">Reportes</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Tu espacio de entrenamiento</span></nav>
       </header>
 
       <section className="hero" aria-labelledby="page-title">
@@ -111,7 +111,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       <RecoveryPanel data={recentRecovery} trend={recoveryTrend} />
 
       <section className="history" aria-labelledby="history-title">
-        <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><span>{page?.total ?? 0} en el historial</span></div>
+        <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><div className="section-heading-actions"><Link className="compare-entry" href="/activities/compare">Comparar actividades</Link><span>{page?.total ?? 0} en el historial</span></div></div>
         {invalidRange ? <p className="notice error" role="alert">La fecha inicial debe ser anterior o igual a la fecha final.</p> : null}
         <form className="history-filters" action="/" method="get">
           <label>Buscar por nombre<input name="search" autoComplete="off" defaultValue={params.search ?? ""} maxLength={100} placeholder="Ej. carrera…" /></label>

@@ -1,6 +1,7 @@
 """Synthetic data for development without Garmin credentials."""
 
 import json
+import hashlib
 from datetime import date
 from pathlib import Path
 
@@ -15,6 +16,62 @@ SYNTHETIC_CONNECT_IQ_APP_ID = "00000000000000000000000000000001"
 
 
 class DemoGarminGateway:
+    external_effect = False
+    supports_device_delivery = True
+
+    def __init__(self):
+        self.simulated_workouts: dict[str, dict] = {}
+        self.simulated_schedules: dict[str, dict] = {}
+        self.simulated_device_requests: dict[str, dict] = {}
+        self.write_call_counts = {"upload": 0, "schedule": 0, "device": 0}
+
+    @staticmethod
+    def _simulated_id(prefix: str, key: str) -> str:
+        digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+        return f"{prefix}-{digest}"
+
+    async def create_workout(self, dto: dict, idempotency_key: str) -> dict:
+        self.write_call_counts["upload"] += 1
+        if idempotency_key not in self.simulated_workouts:
+            self.simulated_workouts[idempotency_key] = {
+                "status": "success", "workout_id": self._simulated_id("demo-workout", idempotency_key),
+                "name": dto["workoutName"],
+            }
+        return dict(self.simulated_workouts[idempotency_key])
+
+    async def find_created_workout(self, dto: dict, idempotency_key: str) -> dict | None:
+        result = self.simulated_workouts.get(idempotency_key)
+        return dict(result) if result else None
+
+    async def schedule_workout(self, external_workout_id: str, calendar_date: date,
+                               idempotency_key: str) -> dict:
+        self.write_call_counts["schedule"] += 1
+        if idempotency_key not in self.simulated_schedules:
+            self.simulated_schedules[idempotency_key] = {
+                "status": "success", "scheduled_workout_id": self._simulated_id("demo-schedule", idempotency_key),
+                "workout_id": external_workout_id, "calendar_date": calendar_date.isoformat(),
+            }
+        return dict(self.simulated_schedules[idempotency_key])
+
+    async def find_scheduled_workout(self, external_workout_id: str, calendar_date: date,
+                                     idempotency_key: str) -> dict | None:
+        result = self.simulated_schedules.get(idempotency_key)
+        return dict(result) if result else None
+
+    async def send_workout_to_device(self, external_workout_id: str, device_id: str,
+                                     idempotency_key: str) -> dict:
+        self.write_call_counts["device"] += 1
+        if idempotency_key not in self.simulated_device_requests:
+            self.simulated_device_requests[idempotency_key] = {
+                "status": "accepted", "device_request_id": self._simulated_id("demo-device", idempotency_key),
+                "workout_id": external_workout_id, "device_id": device_id,
+            }
+        return dict(self.simulated_device_requests[idempotency_key])
+
+    async def find_device_request(self, idempotency_key: str) -> dict | None:
+        result = self.simulated_device_requests.get(idempotency_key)
+        return dict(result) if result else None
+
     async def capabilities(self) -> list[Capability]:
         return [
             Capability(

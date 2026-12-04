@@ -525,30 +525,36 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 **Salida:** puedo navegar por datos reales o demo claramente etiquetado en móvil/escritorio; sin depender de Garmin en cada refresh.
 
 ### Fase 3 — Planificación y Garmin write flow
-- [ ] Perfil atleta, zonas y disponibilidad.
-- [ ] Calendario, plan manual multideportivo, plantillas, editor workout/rutinas y preview.
-- [ ] Modelos y registro manual de ejercicios, series, repeticiones, descansos y movilidad.
-- [ ] Mapper de Garmin, validación y registro de operaciones.
-- [ ] Publicación, agendamiento y envío a dispositivo con confirmación y reconciliación.
-- [ ] Importación de actividades si se confirma soporte, o estado no disponible explícito.
+- [x] Perfil atleta, zonas y disponibilidad.
+- [x] Calendario semanal, plan manual multideportivo y vínculo entre sesiones planificadas y workouts locales.
+- [x] Plantillas reutilizables para las cinco disciplinas; crean copias locales que se pueden editar.
+- [x] Editor guiado de workouts: pasos, bloques repeat, duración, targets y metadatos de fuerza; campos nuevos quedan vacíos en vez de asumir métricas.
+- [x] Modelos y registro manual de ejercicios, series, repeticiones, descansos y movilidad.
+- [x] Mapper/preview Garmin auditado, validación local y registro durable de operaciones simuladas.
+- [x] Simulación de publicación, agenda y solicitud a dispositivo con confirmación y reconciliación local; los IDs son sintéticos y no hay escritura Garmin real.
+- [x] Adaptador de escritura Garmin real con verificación externa; prueba manual autorizada confirmó creación, reconciliación tras redondeo numérico y aparición en calendario.
+- [x] Importación de actividad: soporte no disponible en el SHA fijado; estado y limitación documentados, sin éxito simulado.
 **Salida:** el usuario crea una sesión, revisa y confirma; se muestra ID externo y estado real sin duplicación ante retries.
 
 ### Fase 4 — Análisis avanzado y reportes
-- [ ] Motor de agregación de intervalos y métricas con tests.
-- [ ] Comparación avanzada, curva de potencia y análisis de FIT bajo demanda cuando haya datos.
-- [ ] Métricas específicas de running, fuerza y adherencia a estiramientos, sin mezclar unidades o fuentes incompatibles.
-- [ ] Reportes semanales/mensuales, exportación y snapshots.
-- [ ] Descripción de metodología y cobertura por gráfico.
+- [x] Motor de agregación de intervalos y métricas con tests.
+- [x] Comparación avanzada, curva de potencia y análisis de FIT bajo demanda cuando haya datos.
+- [x] Métricas específicas de running, fuerza y adherencia a estiramientos, sin mezclar unidades o fuentes incompatibles.
+- [x] Reportes semanales/mensuales, exportación y snapshots.
+- [x] Descripción de metodología y cobertura por gráfico.
 **Salida:** reportes reproducibles y métricas trazables; sin potenciómetro, FTP o HRV, la UI sigue siendo útil.
 
 ### Fase 5 — Hardening y lanzamiento de PWA privada
-- [ ] Seguridad de sesión, backups, restauración y auditoría de escrituras.
-- [ ] CI con lint, types, unit/integration/E2E sin credenciales Garmin.
-- [ ] Métricas operativas y documentación de fallos comunes.
-- [ ] Estrategia de actualización upstream y prueba de rollback.
-- [ ] Evaluar alternativas de alojamiento gratuito o acceso privado a equipo propio; validar cuotas, persistencia, costos y seguridad antes de desplegar.
-- [ ] Validar HTTPS, instalación en celular, navegación standalone, fallback offline, logout y acceso privado.
-**Salida:** PWA privada instalable y accesible desde el celular, instalación reproducible, operación segura y mantenimiento sin dependencia de modificar upstream.
+- [ ] Autenticación de sesión para acceso remoto; se aplaza mientras la app siga limitada al equipo local.
+- [x] Backup y restauración de SQLite a una ruta nueva, con validación de integridad y sin incluir tokens.
+- [x] Estado durable e idempotencia de publicaciones locales/simuladas.
+- [x] Bitácora local append-only de transiciones por componente e intento; no copia DTO ni IDs Garmin externos.
+- [x] CI con lint, types, unit/integration/E2E sin credenciales Garmin.
+- [x] Diagnósticos operativos agregados para sync, recuperación y publicaciones; runbook de fallos locales.
+- [x] Estrategia de actualización upstream y prueba de rollback.
+- [ ] Evaluar acceso remoto privado e infraestructura; explícitamente aplazado, sin despliegues ni integraciones de hosting.
+- [ ] Validar HTTPS y acceso privado desde celular cuando se retome el trabajo remoto. La PWA local conserva shell y fallback offline sin datos privados.
+**Salida local actual:** app ejecutable localmente, CI, backup/restauración, diagnósticos agregados e historial local de publicaciones. El lanzamiento remoto y la fase 5 completa siguen pendientes de decisiones de autenticación/acceso remoto.
 
 ### Fase 6 — Coach conversacional y adaptativo (post-MVP; no bloquea lanzamiento)
 - [ ] PlanEngine con restricciones configurables.

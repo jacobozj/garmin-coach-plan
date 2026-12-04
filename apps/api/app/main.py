@@ -13,15 +13,23 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from .activity_analytics import ActivityComparisonRequest, compare_activities, power_duration_curve
+from .athlete_profile import AthleteProfileInput
 from .garmin.demo import DemoGarminGateway, SYNTHETIC_CONNECT_IQ_APP_ID
 from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
 from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields, empty_power_result, mapping_hash
-from .garmin.gateway import GarminGateway, GarminUnavailable
-from .garmin.mcp_client import LocalMcpGarminGateway
+from .garmin.gateway import GarminGateway, GarminUnavailable, WorkoutPublicationGateway
+from .garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublicationGateway
 from .overview import activity_overview
+from .planning_api import create_planning_router
+from .publication_api import create_publication_router
+from .operations_diagnostics import create_operations_diagnostics_router
+from .reporting import create_reports_router
+from .training_metrics import training_metrics
+from .workout_api import create_workout_router
 from .persistence.database import make_session_factory
-from .persistence.models import Activity, DailyMetric, RecoverySyncJob, SyncJob
+from .persistence.models import Activity, AthleteProfile, DailyMetric, RecoverySyncJob, SyncJob
 from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
 from .sync import SyncService, job_dict
 
@@ -45,6 +53,7 @@ def activity_dict(row: Activity) -> dict:
 def create_app(
     gateway: GarminGateway | None = None,
     sessions: sessionmaker[Session] | None = None,
+    publication_gateway: WorkoutPublicationGateway | None = None,
 ) -> FastAPI:
     mode = os.getenv("GARMIN_MODE", "demo").lower()
     if mode not in {"demo", "real"}:
@@ -55,16 +64,22 @@ def create_app(
     internal_token = os.getenv("INTERNAL_API_TOKEN", "")
     if environment == "cloud" and len(internal_token) < 32:
         raise ValueError("INTERNAL_API_TOKEN must contain at least 32 characters in cloud mode")
+    workout_writes_enabled = os.getenv("GARMIN_WORKOUT_WRITES_ENABLED", "false").lower() in {"1", "true", "yes"}
+    if workout_writes_enabled and (mode != "real" or environment != "local"):
+        raise ValueError("GARMIN_WORKOUT_WRITES_ENABLED requiere GARMIN_MODE=real y APP_ENV=local")
     if gateway is None:
         gateway = (
             DemoGarminGateway() if mode == "demo" else LocalMcpGarminGateway()
         )
+    if publication_gateway is None:
+        publication_gateway = LocalMcpWorkoutPublicationGateway() if workout_writes_enabled else DemoGarminGateway()
     sessions = sessions or make_session_factory()
     account_id = "demo" if mode == "demo" else "primary"
     sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
     recovery_sync = RecoverySyncService(sessions, gateway, account_id)
     tasks: set[asyncio.Task] = set()
     mcp_start_task: asyncio.Task | None = None
+    publication_mcp_start_task: asyncio.Task | None = None
     detail_sync_lock = asyncio.Lock()
     splits_sync_lock = asyncio.Lock()
     power_sync_lock = asyncio.Lock()
@@ -101,6 +116,9 @@ def create_app(
                 "summary": {key: value for key, value in cached.items() if key not in {"samples", "mapping_hash", "developer_field_candidates"}} if status in {"loaded", "empty"} else None,
                 "developer_field_candidates": cached.get("developer_field_candidates", []) if status in {"loaded", "empty"} else [],
                 "samples": chart_samples(cached.get("samples", [])) if status == "loaded" else [],
+                "power_curve": power_duration_curve(
+                    cached, "synthetic_fixture" if mode == "demo" else "garmin_fit_original",
+                ) if status in {"loaded", "empty"} else None,
             }
 
     async def run_activity_job(job_id: str) -> None:
@@ -129,7 +147,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        nonlocal mcp_start_task
+        nonlocal mcp_start_task, publication_mcp_start_task
         if isinstance(gateway, LocalMcpGarminGateway):
             async def connect_garmin() -> None:
                 try:
@@ -138,6 +156,16 @@ def create_app(
                     pass  # Cached data remains readable; /api/connection explains the state.
 
             mcp_start_task = asyncio.create_task(connect_garmin(), name="garmin-mcp-startup")
+        if isinstance(publication_gateway, LocalMcpWorkoutPublicationGateway):
+            async def connect_publication_gateway() -> None:
+                try:
+                    await publication_gateway.start()
+                except GarminUnavailable:
+                    pass  # Publishing routes report an unavailable gateway without claiming success.
+
+            publication_mcp_start_task = asyncio.create_task(
+                connect_publication_gateway(), name="garmin-workout-mcp-startup"
+            )
         for job_id in sync.recover_interrupted():
             launch(job_id)
         for job_id in recovery_sync.recover_interrupted():
@@ -147,12 +175,25 @@ def create_app(
             task.cancel()
         if mcp_start_task is not None:
             mcp_start_task.cancel()
-        if tasks or mcp_start_task is not None:
-            await asyncio.gather(*tasks, *([mcp_start_task] if mcp_start_task else []), return_exceptions=True)
+        if publication_mcp_start_task is not None:
+            publication_mcp_start_task.cancel()
+        startup_tasks = [task for task in (mcp_start_task, publication_mcp_start_task) if task]
+        if tasks or startup_tasks:
+            await asyncio.gather(*tasks, *startup_tasks, return_exceptions=True)
         if isinstance(gateway, LocalMcpGarminGateway):
             await gateway.close()
+        if isinstance(publication_gateway, LocalMcpWorkoutPublicationGateway):
+            await publication_gateway.close()
 
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
+    app.include_router(create_planning_router(sessions, account_id, sync.zone))
+    app.include_router(create_workout_router(sessions, account_id))
+    # Publication remains synthetic unless its separate opt-in configuration is valid.
+    app.state.synthetic_publication_gateway = publication_gateway
+    app.include_router(create_publication_router(sessions, account_id, publication_gateway, True))
+    app.include_router(create_operations_diagnostics_router(sessions, account_id, environment))
+    app.include_router(create_reports_router(sessions, account_id, sync.zone,
+                                             "synthetic" if mode == "demo" else "garmin"))
 
     @app.middleware("http")
     async def require_internal_token(request: Request, call_next):
@@ -182,7 +223,12 @@ def create_app(
                 **gateway.connection_status(),
                 "mcp_connecting": mcp_start_task is not None and not mcp_start_task.done(),
             }
-        return {"mode": "demo", "mcp_ready": False, "mcp_connecting": False, "garmin_tokens_present": False}
+        return {
+            "mode": "demo", "mcp_state": "not_applicable", "mcp_ready": False, "mcp_connecting": False,
+            "mcp_last_operation": None, "mcp_last_duration_ms": None,
+            "mcp_last_success_at": None, "mcp_last_failure_at": None, "mcp_last_error_code": None,
+            "garmin_auth_status": "not_applicable", "garmin_tokens_present": False,
+        }
 
     @app.get("/api/cache-status")
     def cache_status() -> dict:
@@ -206,6 +252,75 @@ def create_app(
             end_date = on_date or demo_latest or datetime.now(sync.zone).date()
             summary = activity_overview(db, account_id, end_date, days)
         return {"mode": mode, "source": "synthetic" if mode == "demo" else "garmin", **summary}
+
+    @app.get("/api/analytics/summary")
+    def analytics_summary(from_date: date | None = None, to_date: date | None = None) -> dict:
+        if (from_date is None) != (to_date is None):
+            raise HTTPException(status_code=422, detail="Indica ambas fechas o ninguna")
+        if from_date and to_date and from_date > to_date:
+            raise HTTPException(status_code=422, detail="La fecha inicial supera la fecha final")
+        with sessions() as db:
+            demo_latest = db.scalar(select(func.max(Activity.local_date)).where(
+                Activity.account_id == account_id,
+            )) if mode == "demo" else None
+            end_date = to_date or demo_latest or datetime.now(sync.zone).date()
+            start_date = from_date or end_date - timedelta(days=27)
+            summary = training_metrics(
+                db, account_id, start_date, end_date,
+                activity_source="synthetic" if mode == "demo" else "garmin",
+            )
+        return {
+            "mode": mode,
+            "source": "synthetic" if mode == "demo" else "garmin",
+            "timezone": sync.zone.key,
+            **summary,
+        }
+
+    @app.post("/api/analytics/compare")
+    def compare_activity_request(payload: ActivityComparisonRequest) -> dict:
+        with sessions() as db:
+            rows = db.scalars(select(Activity).where(
+                Activity.account_id == account_id,
+                Activity.external_id.in_(payload.activity_ids),
+            )).all()
+            by_id = {row.external_id: row for row in rows}
+            missing = [activity_id for activity_id in payload.activity_ids if activity_id not in by_id]
+            if missing:
+                raise HTTPException(status_code=404, detail="Una o más actividades no están disponibles en la caché local")
+            ordered_rows = [by_id[activity_id] for activity_id in payload.activity_ids]
+            try:
+                comparison = compare_activities(
+                    ordered_rows,
+                    "synthetic_fixture" if mode == "demo" else "garmin_activity_cache",
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"mode": mode, **comparison}
+
+    @app.get("/api/profile")
+    def athlete_profile() -> dict:
+        with sessions() as db:
+            row = db.get(AthleteProfile, account_id)
+            if row is None:
+                return {"profile": None, "source": None, "updated_at": None}
+            return {
+                "profile": row.profile_json,
+                "source": row.source,
+                "updated_at": utc_isoformat(row.updated_at),
+            }
+
+    @app.put("/api/profile")
+    def update_athlete_profile(payload: AthleteProfileInput) -> dict:
+        now = datetime.now(timezone.utc)
+        with sessions.begin() as db:
+            row = db.get(AthleteProfile, account_id)
+            if row is None:
+                row = AthleteProfile(account_id=account_id, profile_json={}, source="user_declared", updated_at=now)
+                db.add(row)
+            row.profile_json = payload.model_dump(mode="json")
+            row.source = "user_declared"
+            row.updated_at = now
+        return athlete_profile()
 
     @app.get("/api/activities")
     def activities(
