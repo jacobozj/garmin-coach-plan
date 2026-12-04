@@ -537,18 +537,18 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 **Salida:** el usuario crea una sesión, revisa y confirma; se muestra ID externo y estado real sin duplicación ante retries.
 
 ### Fase 4 — Análisis avanzado y reportes
-- [ ] Motor de agregación de intervalos y métricas con tests.
-- [ ] Comparación avanzada, curva de potencia y análisis de FIT bajo demanda cuando haya datos.
-- [ ] Métricas específicas de running, fuerza y adherencia a estiramientos, sin mezclar unidades o fuentes incompatibles.
-- [ ] Reportes semanales/mensuales, exportación y snapshots.
-- [ ] Descripción de metodología y cobertura por gráfico.
+- [x] Motor de agregación de intervalos y métricas con tests.
+- [x] Comparación avanzada, curva de potencia y análisis de FIT bajo demanda cuando haya datos.
+- [x] Métricas específicas de running, fuerza y adherencia a estiramientos, sin mezclar unidades o fuentes incompatibles.
+- [x] Reportes semanales/mensuales, exportación y snapshots.
+- [x] Descripción de metodología y cobertura por gráfico.
 **Salida:** reportes reproducibles y métricas trazables; sin potenciómetro, FTP o HRV, la UI sigue siendo útil.
 
 ### Fase 5 — Hardening y lanzamiento de PWA privada
 - [ ] Seguridad de sesión, backups, restauración y auditoría de escrituras.
-- [ ] CI con lint, types, unit/integration/E2E sin credenciales Garmin.
+- [x] CI con lint, types, unit/integration/E2E sin credenciales Garmin.
 - [ ] Métricas operativas y documentación de fallos comunes.
-- [ ] Estrategia de actualización upstream y prueba de rollback.
+- [x] Estrategia de actualización upstream y prueba de rollback.
 - [ ] Evaluar alternativas de alojamiento gratuito o acceso privado a equipo propio; validar cuotas, persistencia, costos y seguridad antes de desplegar.
 - [ ] Validar HTTPS, instalación en celular, navegación standalone, fallback offline, logout y acceso privado.
 **Salida:** PWA privada instalable y accesible desde el celular, instalación reproducible, operación segura y mantenimiento sin dependencia de modificar upstream.
