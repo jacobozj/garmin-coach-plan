@@ -7,7 +7,7 @@ from alembic import command
 from alembic.config import Config
 
 from apps.api.app.persistence.database import make_session_factory
-from apps.api.app.persistence.models import Activity, WorkoutPublication
+from apps.api.app.persistence.models import Activity, WorkoutPublication, WorkoutPublicationEvent
 from apps.api.app.persistence.sqlite_backup import (
     _repository_root,
     backup_database,
@@ -46,6 +46,10 @@ def _migrated_database(path, monkeypatch):
             external_workout_id="synthetic-garmin-workout", external_schedule_id="synthetic-schedule",
             device_request_id=None, last_error_code=None, attempts=1, created_at=now, updated_at=now,
         ))
+        db.add(WorkoutPublicationEvent(
+            account_id="demo", publication_id="synthetic-op-0001", component="upload",
+            from_status="pending", to_status="uploaded", attempt=1, error_code=None, occurred_at=now,
+        ))
     return database_url
 
 
@@ -56,6 +60,9 @@ def _check_synthetic_rows(path):
             "synthetic-backup-activity",
         )
         assert db.execute("SELECT state, attempts FROM workout_publications").fetchone() == ("succeeded", 1)
+        assert db.execute("SELECT component, from_status, to_status FROM workout_publication_events").fetchone() == (
+            "upload", "pending", "uploaded",
+        )
 
 
 def test_backup_and_restore_preserve_synthetic_state_and_validate_head(tmp_path, monkeypatch):

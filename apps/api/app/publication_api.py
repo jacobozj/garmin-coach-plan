@@ -13,8 +13,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .garmin.gateway import WorkoutPublicationGateway
-from .persistence.models import Workout, WorkoutPublication
+from .persistence.models import Workout, WorkoutPublication, WorkoutPublicationEvent
 from .workout_api import _basis_issues, _garmin_preview
+
+SAFE_PUBLICATION_ERROR_CODES = frozenset({
+    "upload_requires_manual_reconciliation", "upload_unverified", "upload_timeout", "upload_failed",
+    "schedule_unverified", "schedule_timeout", "schedule_requires_manual_reconciliation", "schedule_failed",
+    "device_requires_manual_reconciliation", "device_rejected", "device_timeout", "device_failed",
+})
 
 
 def canonical_hash(value: Any) -> str:
@@ -49,6 +55,18 @@ def publication_dict(row: WorkoutPublication, external_effect: bool = False) -> 
     }
 
 
+def record_publication_event(db: Session, row: WorkoutPublication, component: str,
+                             from_status: str | None, to_status: str,
+                             error_code: str | None = None) -> None:
+    db.add(WorkoutPublicationEvent(
+        account_id=row.account_id, publication_id=row.id,
+        component=component, from_status=from_status, to_status=to_status,
+        attempt=row.attempts,
+        error_code=error_code if error_code in SAFE_PUBLICATION_ERROR_CODES else None,
+        occurred_at=datetime.now(timezone.utc),
+    ))
+
+
 def create_publication_router(
     sessions: sessionmaker[Session], account_id: str, gateway: WorkoutPublicationGateway,
     simulation_enabled: bool,
@@ -77,6 +95,12 @@ def create_publication_router(
                 WorkoutPublication.id == operation_id, WorkoutPublication.account_id == account_id))
             if row is None:
                 raise HTTPException(status_code=404, detail="Operación no encontrada")
+            previous_state = row.state
+            previous_components = {
+                "upload": row.upload_status,
+                "schedule": row.schedule_status,
+                "device": row.device_status,
+            }
             for field, value in changes.items():
                 setattr(row, field, value)
             row.updated_at = now
@@ -91,6 +115,15 @@ def create_publication_router(
                 row.state = "scheduled"
             elif row.upload_status == "uploaded":
                 row.state = "uploaded"
+            for component, field in (("upload", "upload_status"), ("schedule", "schedule_status"),
+                                     ("device", "device_status")):
+                if field in changes:
+                    record_publication_event(
+                        db, row, component, previous_components[component], getattr(row, field),
+                        row.last_error_code,
+                    )
+            if row.state != previous_state:
+                record_publication_event(db, row, "overall", previous_state, row.state, row.last_error_code)
             return row
 
     async def advance(operation_id: str) -> WorkoutPublication:
@@ -246,11 +279,35 @@ def create_publication_router(
                         external_workout_id=None, external_schedule_id=None, device_request_id=None,
                         last_error_code=None, attempts=0, created_at=now, updated_at=now)
                     db.add(row)
+                    db.flush()
+                    record_publication_event(db, row, "overall", None, row.state)
+                    record_publication_event(db, row, "upload", None, row.upload_status)
+                    record_publication_event(db, row, "schedule", None, row.schedule_status)
+                    record_publication_event(db, row, "device", None, row.device_status)
             return publication_view(await advance(operation_id))
 
     @router.get("/api/publications/{operation_id}")
     async def get_publication(operation_id: str) -> dict:
         return publication_view(get_row(operation_id))
+
+    @router.get("/api/publications/{operation_id}/history")
+    async def publication_history(operation_id: str) -> dict:
+        # get_row enforces account scoping before returning the event stream.
+        get_row(operation_id)
+        with sessions() as db:
+            rows = db.scalars(select(WorkoutPublicationEvent).where(
+                WorkoutPublicationEvent.publication_id == operation_id,
+                WorkoutPublicationEvent.account_id == account_id,
+            ).order_by(WorkoutPublicationEvent.id)).all()
+            return {"events": [{
+                "component": row.component,
+                "from_status": row.from_status,
+                "to_status": row.to_status,
+                "attempt": row.attempt,
+                "error_code": row.error_code,
+                "occurred_at": (row.occurred_at.replace(tzinfo=timezone.utc)
+                                 if row.occurred_at.tzinfo is None else row.occurred_at.astimezone(timezone.utc)).isoformat(),
+            } for row in rows]}
 
     @router.post("/api/publications/{operation_id}/retry")
     async def retry_publication(operation_id: str) -> dict:
