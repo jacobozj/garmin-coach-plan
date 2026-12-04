@@ -23,9 +23,21 @@ El extra Python `[garmin]` instala ese commit directamente y el backend lo inici
 | Crear workout | `upload_workout` | Disponible upstream; escritura deshabilitada en esta fase. |
 | Agendar workout | `schedule_workout` | Disponible upstream; escritura deshabilitada en esta fase. |
 | Enviar a dispositivo | `push_workout_to_device` | Disponible upstream; escritura deshabilitada en esta fase. |
-| Importar actividad completada | No se encontró `upload_activity` ni herramienta equivalente registrada | No soportada por esta integración; reevaluar antes de prometerla. |
+| Importar archivo de actividad completada | No hay `upload_activity` ni herramienta equivalente en el catálogo completo de 157 herramientas | No soportado. `create_manual_activity` solo registra datos resumidos manualmente; `upload_course` crea un curso de navegación desde GPX, no una actividad completada. La aplicación no ofrece endpoint ni UI de importación y no simula éxito. |
 
-Esta matriz procede del código del SHA fijado (`activity_management.py`, `activity_analysis.py`, `health_wellness.py`, `workouts.py`, `devices.py`, `tool_annotations.py` y `tool_profiles.py`). Se ejecutaron `initialize` y `tools/list` por stdio con una allowlist de nueve lecturas y sin llamar a Garmin. Los esquemas reales están en [contracts/garmin_read_tools.json](contracts/garmin_read_tools.json); el comando reproducible es `python scripts/audit_upstream.py` en un entorno con ese SHA upstream instalado. La lectura real paginada de actividades se comprobó con una cuenta autorizada; no se registran datos personales de esa prueba en el repositorio.
+### Importación de actividades completadas (auditada; no soportada)
+
+Se comprobó el SHA instalado `a2ca5fcac34524b83814fe2fcf3d479f8a75983f` (confirmado también por `direct_url.json` del paquete) mediante `initialize` y `tools/list` por `stdio`, sin credenciales y sin ejecutar herramientas. El catálogo completo contiene 157 herramientas; no incluye `upload_activity` ni una operación para enviar una grabación FIT, TCX o GPX como actividad completada.
+
+Hay dos operaciones de escritura con nombres cercanos, pero con semántica distinta:
+
+- `create_manual_activity` requiere `type_key`, `date` y `duration_minutes`; opcionalmente acepta `start_time`, `activity_name`, `distance_km` y `time_zone`. Su descripción indica que registra manualmente una actividad hecha sin reloj; no carga archivo, trazado, muestras de sensores ni datos FIT.
+- `upload_course` requiere `gpx_path` y guarda ese GPX como un curso de navegación, opcionalmente con nombre, tipo y descripción. Un curso puede enviarse a un reloj para navegar; no es una actividad ya realizada.
+- `download_activity_file` descarga FIT, GPX, TCX o CSV desde una actividad existente en Garmin; es exportación, no importación.
+
+La app no expone estas escrituras upstream y no tiene ruta de importación completada; por tanto, la capacidad queda explícitamente no disponible y no se debe mostrar como exitosa. La comprobación fue solo de código y esquemas MCP, sin crear actividades, subir cursos ni modificar Garmin.
+
+La matriz de capacidades se contrastó con el código del SHA fijado (`activity_management.py`, `activity_analysis.py`, `health_wellness.py`, `workouts.py`, `devices.py`, `tool_annotations.py` y `tool_profiles.py`). El contrato de lectura en runtime se capturó aparte con `initialize` y `tools/list` por stdio, restringido a una allowlist de nueve herramientas de solo lectura; sus esquemas están en [contracts/garmin_read_tools.json](contracts/garmin_read_tools.json). Para verificar ausencia de importación se usó el catálogo completo, según la auditoría anterior. El comando reproducible del snapshot de lectura es `python scripts/audit_upstream.py` en un entorno con ese SHA upstream instalado. La lectura real paginada de actividades se comprobó con una cuenta autorizada; no se registran datos personales de esa prueba en el repositorio.
 
 ### Contrato de escritura de workout (auditado; no habilitado)
 
