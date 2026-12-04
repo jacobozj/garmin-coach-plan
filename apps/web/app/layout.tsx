@@ -1,6 +1,7 @@
 import "@fontsource-variable/manrope";
 import "@fontsource/ibm-plex-mono/400.css";
 import "./styles.css";
+import "./reports.css";
 import type { Metadata, Viewport } from "next";
 import { ServiceWorker } from "./service-worker";
 

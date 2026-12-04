@@ -64,6 +64,23 @@ export async function startOlderRecoverySync() {
   }
 }
 
+export async function createReportSnapshot(formData: FormData) {
+  const type = String(formData.get("period_type") ?? "week");
+  const params = new URLSearchParams({ period_type: type });
+  const ref = String(formData.get("reference_date") ?? "");
+  const start = String(formData.get("start_date") ?? "");
+  const end = String(formData.get("end_date") ?? "");
+  if (type === "custom") { params.set("start_date", start); params.set("end_date", end); }
+  else params.set("reference_date", ref);
+  try {
+    await apiFetch(`/api/reports/snapshots?${params}`, { method: "POST" });
+    redirect(`/reports?saved=1&${params}`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect(`/reports?error=snapshot&${params}`);
+  }
+}
+
 function optionalNumber(value: FormDataEntryValue | null) {
   if (typeof value !== "string" || value.trim() === "") return null;
   const parsed = Number(value);
