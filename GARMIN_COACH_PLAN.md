@@ -548,13 +548,13 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [ ] Autenticación de sesión para acceso remoto; se aplaza mientras la app siga limitada al equipo local.
 - [x] Backup y restauración de SQLite a una ruta nueva, con validación de integridad y sin incluir tokens.
 - [x] Estado durable e idempotencia de publicaciones locales/simuladas.
-- [ ] Bitácora append-only de transiciones de publicación; el registro actual conserva solo estado, intentos y códigos necesarios para reconciliar.
+- [x] Bitácora local append-only de transiciones por componente e intento; no copia DTO ni IDs Garmin externos.
 - [x] CI con lint, types, unit/integration/E2E sin credenciales Garmin.
 - [x] Diagnósticos operativos agregados para sync, recuperación y publicaciones; runbook de fallos locales.
 - [x] Estrategia de actualización upstream y prueba de rollback.
 - [ ] Evaluar acceso remoto privado e infraestructura; explícitamente aplazado, sin despliegues ni integraciones de hosting.
 - [ ] Validar HTTPS y acceso privado desde celular cuando se retome el trabajo remoto. La PWA local conserva shell y fallback offline sin datos privados.
-**Salida local actual:** app ejecutable localmente, CI, backup/restauración y diagnósticos agregados. El lanzamiento remoto y la fase 5 completa siguen pendientes de decisiones de autenticación/acceso remoto.
+**Salida local actual:** app ejecutable localmente, CI, backup/restauración, diagnósticos agregados e historial local de publicaciones. El lanzamiento remoto y la fase 5 completa siguen pendientes de decisiones de autenticación/acceso remoto.
 
 ### Fase 6 — Coach conversacional y adaptativo (post-MVP; no bloquea lanzamiento)
 - [ ] PlanEngine con restricciones configurables.
