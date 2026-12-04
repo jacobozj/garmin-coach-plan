@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 
 const repositoryRoot = path.resolve(__dirname, "../..");
-const python = process.env.E2E_PYTHON ?? path.join(repositoryRoot, ".venv", "Scripts", "python.exe");
+const virtualenvPython = process.platform === "win32"
+  ? path.join(repositoryRoot, ".venv", "Scripts", "python.exe")
+  : path.join(repositoryRoot, ".venv", "bin", "python");
+const python = process.env.E2E_PYTHON ?? virtualenvPython;
 const database = path.join(os.tmpdir(), `garmin-coach-pwa-${process.pid}.db`).replaceAll("\\", "/");
 
 export default defineConfig({

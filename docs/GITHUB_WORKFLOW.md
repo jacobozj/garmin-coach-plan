@@ -1,6 +1,6 @@
 # Metodología de trabajo en GitHub
 
-Esta metodología acompaña a `GARMIN_COACH_PLAN.md`. Está pensada para un proyecto personal con una persona mantenedora y posibles agentes colaboradores. La aplicación local ya incluye una API FastAPI, una interfaz Next.js y pruebas automatizadas; los controles de CI se añadirán conforme avance el proyecto.
+Esta metodología acompaña a `GARMIN_COACH_PLAN.md`. Está pensada para un proyecto personal con una persona mantenedora y posibles agentes colaboradores. La aplicación local incluye una API FastAPI, una interfaz Next.js y pruebas automatizadas. `.github/workflows/ci.yml` valida los cambios de API, web y navegador en PR y en `develop`/`main`.
 
 ## 1. Fuente de verdad y tablero
 
@@ -65,6 +65,8 @@ Para cada issue o PR:
 5. El PR explica limitaciones conocidas y enlaza issues posteriores cuando el trabajo se difiere.
 
 Para una fase, además, cumplir su salida descrita en el plan y publicar un resumen reproducible: cambios, comandos de arranque, pruebas, capacidades confirmadas, limitaciones y fase siguiente.
+
+La CI instala dependencias fijadas con `uv.lock` y `package-lock.json`, ejecuta pytest, typecheck, build y Playwright E2E/PWA. El backend de prueba usa `GARMIN_MODE=demo`, escrituras desactivadas y un directorio de tokens vacío; no configura secretos ni escribe a Garmin. Los E2E requieren Chrome instalado por Playwright.
 
 ## 6. Integración Garmin y cambios delicados
 
