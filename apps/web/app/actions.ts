@@ -122,7 +122,8 @@ export async function createPlannedSession(formData: FormData) {
       body: JSON.stringify({
         title: formData.get("title"), sport: status === "rest" ? null : formData.get("sport"), local_date: formData.get("local_date"),
         start_time: formData.get("start_time") || null, duration_minutes: optionalNumber(formData.get("duration_minutes")),
-        status, notes: formData.get("notes") || null,
+          status, notes: formData.get("notes") || null,
+          workout_id: status === "rest" ? null : formData.get("workout_id") || null,
       }),
     });
     planRedirect(planId, start, "saved");
@@ -145,6 +146,7 @@ export async function updatePlannedSession(formData: FormData) {
         start_time: formData.get("start_time") || null, duration_minutes: optionalNumber(formData.get("duration_minutes")),
         status, notes: formData.get("notes") || null,
         matched_activity_id: formData.get("matched_activity_id") || null,
+          workout_id: status === "rest" ? null : formData.get("workout_id") || null,
       }),
     });
     planRedirect(planId, start, "saved");

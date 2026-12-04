@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from .persistence.models import Activity, PlannedExercise, PlannedSession, PlannedSessionRevision, TrainingPlan
+from .persistence.models import Activity, PlannedExercise, PlannedSession, PlannedSessionRevision, TrainingPlan, Workout
 from .planned_exercises import ExerciseCreate, ExerciseReorder, ExerciseUpdate
 from .training_plan import PlanCreate, PlannedSessionCreate, PlannedSessionUpdate, PlanUpdate
 
@@ -31,6 +31,7 @@ def _session_dict(row: PlannedSession) -> dict:
         "status": row.status,
         "notes": row.notes,
         "matched_activity_id": row.matched_activity_id,
+        "workout_id": row.workout_id,
         "source": row.source,
         "revision": row.revision,
         "created_at": _utc_iso(row.created_at),
@@ -111,6 +112,18 @@ def _ensure_activity(db: Session, account_id: str, activity_id: str | None) -> N
     ))
     if exists is None:
         raise HTTPException(status_code=422, detail="La actividad vinculada no pertenece a la cuenta")
+
+
+def _ensure_workout(db: Session, account_id: str, workout_id: str | None, sport: str | None) -> None:
+    if workout_id is None:
+        return
+    workout = db.scalar(select(Workout).where(
+        Workout.id == workout_id, Workout.account_id == account_id,
+    ))
+    if workout is None:
+        raise HTTPException(status_code=422, detail="El workout vinculado no pertenece a la cuenta")
+    if sport is None or workout.sport != sport:
+        raise HTTPException(status_code=422, detail="La disciplina del workout debe coincidir con la sesión")
 
 
 def _ensure_in_plan(plan: TrainingPlan, local_date: date) -> None:
@@ -236,6 +249,7 @@ def create_planning_router(
             plan = _owned_plan(db, account_id, plan_id)
             _ensure_in_plan(plan, payload.local_date)
             _ensure_activity(db, account_id, payload.matched_activity_id)
+            _ensure_workout(db, account_id, payload.workout_id, payload.sport)
             row = PlannedSession(
                 id=str(uuid4()), plan_id=plan_id, account_id=account_id,
                 source="manual", revision=1, created_at=now, updated_at=now,
@@ -260,10 +274,12 @@ def create_planning_router(
                 "duration_minutes": changes.get("duration_minutes", row.duration_minutes),
                 "status": changes.get("status", row.status), "notes": changes.get("notes", row.notes),
                 "matched_activity_id": changes.get("matched_activity_id", row.matched_activity_id),
+                "workout_id": changes.get("workout_id", row.workout_id),
             }
             validated = _validate_session(merged)
             _ensure_in_plan(plan, validated.local_date)
             _ensure_activity(db, account_id, validated.matched_activity_id)
+            _ensure_workout(db, account_id, validated.workout_id, validated.sport)
             _record_revision(db, row, now)
             for field, value in validated.model_dump().items():
                 setattr(row, field, value)

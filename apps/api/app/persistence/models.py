@@ -118,6 +118,7 @@ class PlannedSession(Base):
     status: Mapped[str] = mapped_column(String(20))
     notes: Mapped[str | None] = mapped_column(Text)
     matched_activity_id: Mapped[str | None] = mapped_column(String(128))
+    workout_id: Mapped[str | None] = mapped_column(ForeignKey("workouts.id", ondelete="SET NULL"), index=True)
     source: Mapped[str] = mapped_column(String(20))
     revision: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

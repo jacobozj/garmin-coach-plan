@@ -1,6 +1,6 @@
 # Calendario local y planes manuales
 
-La migración `0010` crea tres tablas propias de la aplicación:
+La migración `0010` crea tres tablas propias de la aplicación. La migración `0014` añade a `planned_sessions` un vínculo opcional a workouts locales, con borrado que conserva la sesión y limpia la referencia:
 
 - `training_plans`: rango, objetivo, estado y revisión del plan manual.
 - `planned_sessions`: sesiones o descansos ubicados en una fecha local.
@@ -22,7 +22,9 @@ Los endpoints actuales son:
 - `DELETE /api/plans/{plan_id}/sessions/{session_id}`: elimina solo la sesión local, conservando su última instantánea mientras exista el plan.
 - `GET /api/plans/{plan_id}/sessions/{session_id}/revisions`: historial anterior y versión actual, si todavía existe.
 
-Una sesión admite las cinco disciplinas estables (`road_cycling`, `mountain_biking`, `running`, `strength`, `mobility`) y los estados `draft`, `planned`, `rest`, `postponed` y `completed`. Un descanso usa `sport=null`. `duration_minutes` y `start_time` son opcionales; la API no inventa valores ausentes.
+Una sesión admite las cinco disciplinas estables (`road_cycling`, `mountain_biking`, `running`, `strength`, `mobility`) y los estados `draft`, `planned`, `rest`, `postponed` y `completed`. Un descanso usa `sport=null`. `duration_minutes` y `start_time` son opcionales; la API no inventa valores ausentes. `workout_id` puede vincular una definición local de workout solo cuando pertenece a la misma cuenta y su disciplina coincide. El vínculo aparece en el calendario y permite abrir el editor y preview; no publica ni modifica Garmin.
+
+Al borrar una definición de workout, las sesiones vinculadas permanecen en el calendario, se desvinculan y guardan una revisión con el vínculo anterior.
 
 Las fechas y horas son locales y cada respuesta de plan incluye la zona IANA configurada por `APP_TIMEZONE` (por defecto `America/Bogota`). No se almacena una conversión UTC falsa para una sesión que todavía es solo planificación.
 
@@ -32,6 +34,6 @@ Las fechas y horas son locales y cada respuesta de plan incluye la zona IANA con
 
 ## Migración y reversión
 
-`python -m apps.api.app.serve` aplica `0010` automáticamente. Antes de actualizar una base real, detener la API y copiar privadamente `data/garmin_real.db`. Con la API detenida, `python -m alembic downgrade 0009` elimina planes, sesiones y revisiones; no modifica actividades realizadas ni el perfil del atleta.
+`python -m apps.api.app.serve` aplica todas las migraciones pendientes. Antes de actualizar una base real, detener la API y copiar privadamente `data/garmin_real.db`. Con la API detenida, `python -m alembic downgrade 0013` revierte solo el vínculo a workouts (0014) y conserva planes/sesiones. `python -m alembic downgrade 0009` revierte todas las tablas añadidas desde la fase de planes —incluidos ejercicios, workouts e historial de publicaciones—; no modifica actividades realizadas ni el perfil del atleta.
 
 Los pasos estructurados y el preview local de workouts están descritos en [workouts-api.md](workouts-api.md). Este corte no implementa publicación Garmin desde el calendario.

@@ -56,6 +56,7 @@ class PlannedSessionCreate(BaseModel):
     status: SessionStatus = "draft"
     notes: str | None = Field(default=None, min_length=1, max_length=2000)
     matched_activity_id: str | None = Field(default=None, min_length=1, max_length=128)
+    workout_id: str | None = Field(default=None, min_length=1, max_length=36)
 
     @model_validator(mode="after")
     def compatible_status(self):
@@ -79,6 +80,7 @@ class PlannedSessionUpdate(BaseModel):
     status: SessionStatus | None = None
     notes: str | None = Field(default=None, min_length=1, max_length=2000)
     matched_activity_id: str | None = Field(default=None, min_length=1, max_length=128)
+    workout_id: str | None = Field(default=None, min_length=1, max_length=36)
 
     @model_validator(mode="after")
     def required_fields_cannot_be_null(self):

@@ -42,6 +42,18 @@ def session_payload(sport="running", local_date="2026-12-08"):
     }
 
 
+def create_workout(client, sport="running"):
+    step = {"kind": "interval", "duration_type": "seconds", "duration_value": 600}
+    if sport == "strength":
+        step.update({"category": "SQUAT", "exercise_name": "BARBELL_SQUAT"})
+    response = client.post("/api/workouts", json={
+        "name": "Workout sintético", "sport": sport,
+        "steps": [step],
+    })
+    assert response.status_code == 201
+    return response.json()["workout"]
+
+
 @pytest.mark.parametrize("sport", ["road_cycling", "mountain_biking", "running", "strength", "mobility"])
 def test_plan_accepts_five_disciplines_and_persists(tmp_path, monkeypatch, sport):
     client, sessions = planning_client(tmp_path, monkeypatch)
@@ -172,3 +184,68 @@ def test_calendar_reports_configured_timezone_without_shifting_local_date(tmp_pa
     assert created.json()["timezone"] == "America/Lima"
     assert created.json()["session"]["local_date"] == "2026-12-08"
     assert created.json()["session"]["start_time"] == "06:30"
+
+
+def test_session_workout_link_checks_account_sport_and_revision_history(tmp_path, monkeypatch):
+    client, sessions = planning_client(tmp_path, monkeypatch)
+    plan = create_plan(client)
+    workout = create_workout(client)
+    foreign_sport = create_workout(client, "strength")
+    linked = client.post(f"/api/plans/{plan['id']}/sessions", json=session_payload() | {
+        "workout_id": workout["id"],
+    })
+    assert linked.status_code == 201
+    session = linked.json()["session"]
+    assert session["workout_id"] == workout["id"]
+
+    mismatch = client.patch(f"/api/plans/{plan['id']}/sessions/{session['id']}", json={
+        "workout_id": foreign_sport["id"],
+    })
+    assert mismatch.status_code == 422
+
+    rest_with_workout = client.post(f"/api/plans/{plan['id']}/sessions", json={
+        "title": "Descanso", "sport": None, "local_date": "2026-12-09", "status": "rest",
+        "workout_id": workout["id"],
+    })
+    assert rest_with_workout.status_code == 422
+
+    incompatible_edit = client.put(f"/api/workouts/{workout['id']}", json={
+        "name": workout["name"], "sport": "mountain_biking", "steps": workout["steps"],
+    })
+    assert incompatible_edit.status_code == 409
+
+    updated = client.patch(f"/api/plans/{plan['id']}/sessions/{session['id']}", json={
+        "title": "Rodaje con workout",
+    })
+    assert updated.json()["session"]["workout_id"] == workout["id"]
+    history = client.get(f"/api/plans/{plan['id']}/sessions/{session['id']}/revisions").json()
+    assert history["revisions"][0]["snapshot"]["workout_id"] == workout["id"]
+
+    unlinked = client.patch(f"/api/plans/{plan['id']}/sessions/{session['id']}", json={"workout_id": None})
+    assert unlinked.status_code == 200
+    assert unlinked.json()["session"]["workout_id"] is None
+
+    monkeypatch.setenv("GARMIN_MODE", "real")
+    real = TestClient(create_app(DemoGarminGateway(), sessions))
+    real_plan = create_plan(real)
+    foreign = real.post(f"/api/plans/{real_plan['id']}/sessions", json=session_payload() | {
+        "workout_id": workout["id"],
+    })
+    assert foreign.status_code == 422
+
+
+def test_deleting_workout_unlinks_planned_sessions_and_records_revision(tmp_path, monkeypatch):
+    client, _ = planning_client(tmp_path, monkeypatch)
+    plan = create_plan(client)
+    workout = create_workout(client)
+    session = client.post(f"/api/plans/{plan['id']}/sessions", json=session_payload() | {
+        "workout_id": workout["id"],
+    }).json()["session"]
+
+    deleted = client.delete(f"/api/workouts/{workout['id']}")
+    assert deleted.status_code == 200
+    current = client.get(f"/api/plans/{plan['id']}").json()["sessions"][0]
+    assert current["workout_id"] is None
+    assert current["revision"] == session["revision"] + 1
+    history = client.get(f"/api/plans/{plan['id']}/sessions/{session['id']}/revisions").json()
+    assert history["revisions"][0]["snapshot"]["workout_id"] == workout["id"]

@@ -1,6 +1,6 @@
 # Workouts locales: edición y preview
 
-Los workouts son definiciones estructuradas locales, separadas de actividades realizadas, sesiones del calendario y workouts publicados. Todas las rutas están limitadas a la cuenta local activa. `source` es `manual`; CRUD, revisiones y preview no llaman al GarminGateway ni producen efectos externos.
+Los workouts son definiciones estructuradas locales, separadas de actividades realizadas, sesiones del calendario y workouts publicados. Todas las rutas están limitadas a la cuenta local activa. `source` es `manual`; CRUD, revisiones y preview no llaman al GarminGateway ni producen efectos externos. Una sesión planificada puede vincular un workout local de la misma cuenta y disciplina; la eliminación del workout desvincula las sesiones y conserva su historial.
 
 ## API
 

@@ -180,7 +180,9 @@ export type PlannedSession = {
   source: "manual";
   revision: number;
   matched_activity_id: string | null;
+  workout_id: string | null;
 };
+export type LocalWorkout = { id: string; name: string; sport: PlannedSport; revision: number; steps: unknown[]; updated_at: string };
 export type TrainingPlan = {
   id: string;
   name: string;
