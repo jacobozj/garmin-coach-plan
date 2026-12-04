@@ -5,7 +5,7 @@ test("comparison rejects incompatible sports and uses only the local cache", asy
   await page.getByRole("button", { name: /Sincronizar actividades/ }).click();
   await expect(page.getByRole("link", { name: "Ruta de ejemplo" })).toBeVisible({ timeout: 15_000 });
 
-  await page.goto("/activities/compare");
+  await page.getByRole("link", { name: "Comparar actividades" }).click();
   await expect(page.getByRole("heading", { name: "Compara sesiones." })).toBeVisible();
   await expect(page.getByText("Elige de 2 a 4 actividades")).toBeVisible();
   await page.locator('input[name="activity_ids"][value="demo-101"]').check();
