@@ -1,0 +1,61 @@
+# Operación local y recuperación
+
+Este runbook aplica al uso local descrito en [deployment.md](deployment.md). La app escucha en loopback; no habilita acceso remoto. Usa la demo cuando el diagnóstico no requiera una cuenta Garmin. No copies a issues, chats ni capturas respuestas completas, logs, `.env`, IDs de actividad, rutas, FIT o datos de salud.
+
+## Comprobaciones iniciales seguras
+
+1. Comprueba que la API responde: `Invoke-RestMethod http://127.0.0.1:8000/healthz`.
+2. Abre `http://localhost:3000` y consulta el estado de conexión en la interfaz. En modo real, el estado indica si se detectaron tokens; no abras ni compartas la carpeta de tokens.
+3. Confirma el modo configurado sin imprimir el `.env`. No uses `Get-Content .env`, `env`, `set`, volcados de configuración ni logs completos como diagnóstico.
+4. Registra para soporte únicamente el síntoma, modo demo/real, hora aproximada, acción intentada y estado visible (`partial`, `needs_auth`, `unknown`, etc.). Omite nombres, fechas exactas de actividad e identificadores externos.
+
+Si la API no responde, revisa primero que la terminal de Python siga activa. Reiníciala desde la raíz del repositorio con `.\.venv\Scripts\python.exe -m apps.api.app.serve`; para detenerla usa `Ctrl+C`. La web se ejecuta por separado con `npm run dev` en `apps/web`.
+
+## Indicadores disponibles
+
+La aplicación ya ofrece comprobaciones locales, no un sistema de monitorización central:
+
+| Indicador | Fuente | Interpretación |
+|---|---|---|
+| API viva | `GET /healthz` | `status: ok` confirma que FastAPI responde; no prueba que MCP o SQLite puedan leer datos. |
+| Conexión Garmin/MCP | `GET /api/connection` o indicador de la interfaz | Separa modo demo/real, proceso MCP disponible y conexión pendiente. No publiques la respuesta en un issue. |
+| Última sincronización completada | `GET /api/cache-status` o portada | Indica última finalización de actividades y recuperación junto con zona horaria; vacío significa que aún no hay job exitoso. |
+| Progreso/resultado de un job | La interfaz o `GET /api/sync/{job_id}` y `GET /api/recovery/sync/{job_id}` | Distingue trabajo en curso, `succeeded`, `partial` y `needs_auth`. No compartas IDs de job de datos reales. |
+
+No hay exportación de métricas, alertas automáticas ni recolección remota. Para un reporte de fallo conserva solo el estado y una hora aproximada, no el JSON entero.
+
+## Fallos frecuentes
+
+| Síntoma | Diagnóstico no sensible | Recuperación | Escalar cuando… |
+|---|---|---|---|
+| La página no carga o muestra error de conexión | Comprueba `/healthz`; revisa que las terminales de API y web sigan ejecutándose y sus puertos locales estén disponibles. No compartas la salida completa de terminal. | Reinicia primero la API y luego la web. Conserva SQLite; no borres `data/` como prueba. | `/healthz` falla tras reiniciar, hay errores repetidos de migración o la API vuelve a cerrarse. |
+| MCP aparece «conectando» o «no disponible» | Si `/healthz` responde, la API local sigue activa y el problema se limita al proceso MCP/Garmin. Prueba la demo para separar un fallo de interfaz/API de uno externo. | En modo real, comprueba autenticación con `scripts/connect-garmin.ps1 -Verify`. Si expiró, usa `scripts/connect-garmin.ps1 -ForceReauth` en la terminal interactiva y reinicia la API. No compartas credenciales ni códigos MFA. | La verificación interactiva falla, la cuenta está limitada o MCP sigue sin conectar tras reautenticar y reiniciar. |
+| Sincronización queda `partial` o `needs_auth` | Revisa el estado del job en la interfaz y el estado de conexión. `partial` indica que la lectura no terminó; `needs_auth` requiere renovar la sesión. | Espera a que MCP termine de iniciar; los jobs interrumpidos se reanudan al reiniciar la API. Para `needs_auth`, sigue el flujo interactivo anterior. Luego usa la acción normal de sincronización y comprueba el estado final. | El mismo job no progresa después de reiniciar/reintentar, aparecen duplicados o la caché previa deja de estar disponible. No borres ni edites manualmente SQLite. |
+| Publicación muestra `unknown` o un resultado ambiguo | `unknown` significa que no se pudo verificar si Garmin recibió la operación. Consulta el estado local de la operación y busca el workout/agenda en Garmin Connect usando la interfaz normal. No pegues su DTO o IDs en tickets públicos. | No vuelvas a crear ni a enviar la misma operación a ciegas. Reintenta solo después de que la interfaz indique que el resultado es reconciliable y la revisión confirme el estado externo. Si el estado no se puede reconciliar, conserva el registro para revisión manual. | No hay evidencia concluyente en Garmin Connect, aparece una duplicación o la operación permanece ambigua. Las pruebas y CI deben usar el gateway simulado. |
+| La caché no refleja una lectura reciente o la base no abre | Distingue fallo de conexión de MCP de fallo de SQLite: `/healthz` verifica la API, no la integridad de la base. Anota el mensaje resumido de la interfaz, sin compartir trazas ni base de datos. | Detén la API. No borres archivos SQLite ni reviertas migraciones para experimentar. Sigue el procedimiento de backup/restauración de [issue #50](https://github.com/jacobozj/garmin-coach-plan/issues/50) cuando esté implementado y probado. | Hay error de integridad, migración incompleta, pérdida de datos o no existe una copia segura conocida. |
+
+## Actualizar el contrato de Garmin MCP
+
+La versión instalada está fijada en el extra `garmin` de `pyproject.toml` y en `uv.lock`. La versión actual y las capacidades verificadas están en [upstream.md](upstream.md). Un cambio del upstream va en una rama/PR propia; este procedimiento no autoriza cambiar la versión actual, autenticar, consultar datos personales ni hacer escrituras.
+
+1. Desde `develop`, crea una rama `chore/f5-garmin-mcp-<issue>`. Registra en la descripción del PR el SHA anterior y el candidato completo. No cambies el core upstream ni subas tokens.
+2. Cambia la referencia del paquete en `pyproject.toml` al SHA candidato y actualiza el lock con `uv lock`. En la misma rama, actualiza los metadatos `SHA`/`UPSTREAM_SHA` de ambos scripts de auditoría para que el snapshot generado no atribuya contratos al SHA anterior. Revisa el diff de `pyproject.toml`, `uv.lock` y los scripts; el lock debe resolver exactamente el candidato.
+3. Instala en un entorno aislado con `uv sync --locked --extra test --extra garmin`. No reutilices una sesión autenticada ni la carpeta local de tokens.
+4. Ejecuta `uv run --locked python scripts/audit_upstream.py` y `uv run --locked python scripts/audit_workout_publication_contract.py`. Ambos scripts crean un directorio de tokens vacío y solo hacen `initialize`/`tools/list`; no invocan operaciones Garmin. Registra si cambian nombres o esquemas y revisa los snapshots saneados en `docs/contracts/`.
+5. Compara los snapshots contractuales con la versión anterior y documenta cambios, capacidades retiradas, campos incompatibles y límites. Si cambia el conjunto de herramientas, revisa/actualiza las allowlists esperadas en los scripts tras comprobar el contrato del candidato; nunca amplíes la allowlist de llamadas de lectura sin necesidad y justificación. Si una herramienta desaparece o cambia su esquema, detén la actualización hasta adaptar la integración y sus pruebas contractuales.
+6. Ejecuta `uv run --locked python -m pytest -q`; para la app web, `npm ci`, `npm run typecheck`, `npm run build` y `npm run test:e2e` en `apps/web`. CI usa demo/fixtures y no credenciales Garmin.
+7. La comprobación de lectura con una cuenta autorizada es opcional y requiere autorización concreta para esa lectura. Limítala a los campos/actividad necesarios, no guardes respuestas privadas y no la conviertas en requisito para publicar el PR. Nunca pruebes escritura real durante la actualización.
+
+### Rollback
+
+El rollback se prueba sin cambiar la dependencia vigente: en un checkout de ensayo desechable, toma la rama de actualización y revierte su commit con `git revert <commit-de-actualización>`. Verifica que `pyproject.toml`, `uv.lock`, los SHA/allowlists de ambos scripts y los snapshots vuelvan al SHA/contratos previos; después ejecuta `uv sync --locked --extra test --extra garmin` y `uv run --locked python -m pytest -q`. Registra el resultado en el PR de actualización. No hagas reset/force-push de `develop` o `main`.
+
+Si una versión candidata ya se integró y el CI o smoke check falla, abre un PR de reversión que restaure juntos la referencia de `pyproject.toml`, `uv.lock` y snapshots al SHA anterior; ejecuta los mismos comandos de instalación y pruebas antes de integrar. No continúes usando el upstream fallido mientras la rama de reversión esté pendiente.
+
+## Privacidad, alcance y límites
+
+- MCP debe permanecer como proceso local por `stdio`; no publiques sus puertos ni la base SQLite.
+- No habilites `APP_ENV=cloud` como sustituto de autenticación de persona usuaria. El token interno API/web no establece una sesión privada para el navegador.
+- No adjuntes a logs/issues datos Garmin, health, rutas, FIT, DTO de publicación, cookies, tokens o `.env`.
+- Este runbook no reemplaza un procedimiento probado de backup/restauración. Hasta cerrar #50, conserva una copia privada antes de actualizar una base real y evita downgrades exploratorios.
+- Actualización/rollback del paquete no actualiza el core Garmin ni hace despliegue remoto.
