@@ -1,19 +1,26 @@
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+import sqlite3
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
 from apps.api.app.persistence.models import Base, RecoverySyncJob, SyncJob, WorkoutPublication
+from apps.api.app.operations_diagnostics import storage_footprint
 
 
-def diagnostic_client(tmp_path, monkeypatch, app_env="local", client_ip="127.0.0.1"):
+def diagnostic_client(tmp_path, monkeypatch, app_env="local", client_ip="127.0.0.1", database_url=None):
     monkeypatch.setenv("APP_ENV", app_env)
     monkeypatch.setenv("GARMIN_MODE", "demo")
     if app_env == "cloud":
         monkeypatch.setenv("INTERNAL_API_TOKEN", "x" * 32)
-    sessions = make_session_factory(f"sqlite:///{tmp_path / 'operations.db'}")
+    sessions = make_session_factory(database_url or f"sqlite:///{tmp_path / 'operations.db'}")
     Base.metadata.create_all(sessions.kw["bind"])
     return TestClient(create_app(DemoGarminGateway(), sessions), client=(client_ip, 50000),
                       headers={"Host": "127.0.0.1:8000"}), sessions
@@ -92,3 +99,90 @@ def test_operational_diagnostics_rejects_non_loopback_and_cloud(tmp_path, monkey
     cloud_client, _ = diagnostic_client(tmp_path, monkeypatch, app_env="cloud")
     response = cloud_client.get("/api/diagnostics/operations", headers={"Authorization": f"Bearer {'x' * 32}"})
     assert response.status_code == 404
+
+
+def test_operational_diagnostics_reports_sqlite_main_and_wal_bytes_without_path(tmp_path, monkeypatch):
+    private_dir = tmp_path / "sensitive-cache-location"
+    private_dir.mkdir()
+    database_path = private_dir / "operations.db"
+    client, _ = diagnostic_client(tmp_path, monkeypatch, database_url=f"sqlite:///{database_path}")
+
+    connection = sqlite3.connect(database_path)
+    try:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("PRAGMA wal_autocheckpoint=0")
+        connection.execute("CREATE TABLE wal_probe (value TEXT)")
+        connection.execute("INSERT INTO wal_probe VALUES ('synthetic')")
+        connection.commit()
+        wal_path = Path(f"{database_path}-wal")
+        assert wal_path.stat().st_size > 0
+
+        response = client.get("/api/diagnostics/operations")
+        assert response.status_code == 200
+        footprint = response.json()["database_files"]
+        assert footprint["status"] == "available"
+        assert footprint["reason"] is None
+        assert footprint["sqlite_main_file_bytes"] == database_path.stat().st_size
+        assert footprint["sqlite_wal_file_bytes"] == wal_path.stat().st_size
+        assert footprint["total_sqlite_file_bytes"] == (
+            footprint["sqlite_main_file_bytes"] + footprint["sqlite_wal_file_bytes"]
+        )
+        assert str(database_path) not in response.text
+        assert private_dir.name not in response.text
+    finally:
+        connection.close()
+
+
+def test_storage_footprint_returns_unavailable_for_non_sqlite_and_memory(monkeypatch):
+    non_sqlite = SimpleNamespace(
+        dialect=SimpleNamespace(name="postgresql"),
+        url=SimpleNamespace(database="private-database-name"),
+    )
+    assert storage_footprint(non_sqlite) == {
+        "status": "unavailable", "reason": "non_sqlite",
+        "sqlite_main_file_bytes": None, "sqlite_wal_file_bytes": None,
+        "total_sqlite_file_bytes": None,
+    }
+
+    monkeypatch.setenv("APP_ENV", "local")
+    monkeypatch.setenv("GARMIN_MODE", "demo")
+    memory_engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False},
+                                  poolclass=StaticPool)
+    try:
+        footprint = storage_footprint(memory_engine)
+        assert footprint["status"] == "unavailable"
+        assert footprint["sqlite_main_file_bytes"] is None
+        assert footprint["sqlite_wal_file_bytes"] is None
+        sessions = sessionmaker(bind=memory_engine, expire_on_commit=False)
+        Base.metadata.create_all(memory_engine)
+        client = TestClient(create_app(DemoGarminGateway(), sessions), client=("127.0.0.1", 50000),
+                            headers={"Host": "localhost"})
+        response = client.get("/api/diagnostics/operations")
+        assert response.status_code == 200
+        assert response.json()["database_files"]["status"] == "unavailable"
+        client.close()
+    finally:
+        memory_engine.dispose()
+
+
+def test_operational_diagnostics_stat_failure_is_nonfatal_and_redacted(tmp_path, monkeypatch):
+    client, sessions = diagnostic_client(tmp_path, monkeypatch)
+    database_path = Path(sessions.kw["bind"].url.database)
+    original_stat = Path.stat
+
+    def fail_database_stat(path, *args, **kwargs):
+        if path == database_path:
+            raise PermissionError("private path must not escape")
+        return original_stat(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", fail_database_stat)
+    response = client.get("/api/diagnostics/operations")
+    assert response.status_code == 200
+    footprint = response.json()["database_files"]
+    assert footprint == {
+        "status": "unavailable", "reason": "stat_error",
+        "sqlite_main_file_bytes": None, "sqlite_wal_file_bytes": None,
+        "total_sqlite_file_bytes": None,
+    }
+    assert str(database_path) not in response.text
+    assert "private path must not escape" not in response.text
