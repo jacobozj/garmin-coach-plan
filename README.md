@@ -99,7 +99,7 @@ El botón «Revisar todo el historial de actividades» vuelve a recorrer todas l
 Invoke-RestMethod -Method Post 'http://127.0.0.1:8000/api/sync/history'
 ```
 
-Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica las migraciones pendientes. La migración `0003` añade a cada job la fecha más antigua alcanzada y `0005` registra si una revisión es histórica. Antes de actualizar una base con datos reales, detén la API y haz una copia privada de `data/garmin_real.db` fuera del repositorio. Con la API detenida, `python -m alembic downgrade 0004` revierte solo `0005` y pierde el modo de los jobs existentes; `downgrade 0002` elimina además el campo de progreso y las tablas de recuperación de `0004`.
+Al iniciar la API con `python -m apps.api.app.serve`, Alembic aplica las migraciones pendientes. Antes de actualizar una base real, crea y valida un backup fuera del repositorio con la utilidad documentada en [docs/sqlite-backup-restore.md](docs/sqlite-backup-restore.md). Los downgrades Alembic pueden eliminar datos; no los uses como procedimiento normal de recuperación. El contrato de backup, restauración aislada y migración hacia delante también está en esa guía.
 
 ## Recuperación diaria inicial
 
