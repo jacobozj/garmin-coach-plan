@@ -207,3 +207,39 @@ def test_planned_session_workout_link_migration_preserves_existing_sessions(monk
         columns = {row[1] for row in db.execute(text("PRAGMA table_info('planned_sessions')"))}
         assert "workout_id" not in columns
         assert db.execute(text("SELECT title FROM planned_sessions WHERE id='session-1'")).scalar() == "Carrera"
+
+
+def test_publication_event_migration_preserves_operations_and_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'publication-events-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0015")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO workout_publications
+                (id, account_id, workout_id, revision, idempotency_key, request_hash, dto_hash, dto_json,
+                 calendar_date, device_id, state, upload_status, schedule_status, device_status,
+                 external_workout_id, external_schedule_id, device_request_id, last_error_code, attempts,
+                 created_at, updated_at)
+            VALUES
+                ('operation-1', 'demo', 'workout-1', 1, 'synthetic-key', 'a', 'b', '{}', NULL, NULL,
+                 'unknown', 'unknown', 'skipped', 'skipped', NULL, NULL, NULL, 'upload_timeout', 1,
+                 '2026-12-01T00:00:00', '2026-12-01T00:00:00')
+        """))
+
+    command.upgrade(config, "head")
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO workout_publication_events
+                (account_id, publication_id, component, from_status, to_status, attempt, error_code, occurred_at)
+            VALUES ('demo', 'operation-1', 'upload', 'pending', 'unknown', 1, 'upload_timeout', :occurred_at)
+        """), {"occurred_at": utc_now()})
+        assert db.execute(text("SELECT count(*) FROM workout_publication_events")).scalar() == 1
+        assert db.execute(text("SELECT state FROM workout_publications WHERE id='operation-1'")).scalar() == "unknown"
+
+    command.downgrade(config, "0015")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "workout_publication_events" not in tables
+        assert db.execute(text("SELECT state FROM workout_publications WHERE id='operation-1'")).scalar() == "unknown"

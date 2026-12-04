@@ -193,6 +193,53 @@ def test_publication_timeout_reconciles_created_workout_before_retry(tmp_path, m
     assert len(gateway.simulated_workouts) == 1
 
 
+def test_publication_history_is_redacted_append_only_across_unknown_retry(tmp_path, monkeypatch):
+    class TimeoutAfterCreateGateway(DemoGarminGateway):
+        timeout_next_upload = True
+
+        async def create_workout(self, dto, idempotency_key):
+            result = await super().create_workout(dto, idempotency_key)
+            if self.timeout_next_upload:
+                self.timeout_next_upload = False
+                raise TimeoutError("sensitive provider response must not be persisted")
+            return result
+
+    gateway = TimeoutAfterCreateGateway()
+    client = make_client(tmp_path, monkeypatch, gateway)
+    workout_id, request = _publication_request(
+        client, name="Plan privado", device_id=None, calendar_date=None,
+        idempotency_key="private-idempotency-key",
+    )
+    first = client.post(f"/api/workouts/{workout_id}/publish", json=request).json()
+    assert first["state"] == "unknown"
+
+    history_url = f"/api/publications/{first['id']}/history"
+    before_retry = client.get(history_url)
+    assert before_retry.status_code == 200
+    first_events = before_retry.json()["events"]
+    assert any(event["component"] == "upload" and event["from_status"] == "pending"
+               and event["to_status"] == "unknown" and event["error_code"] == "upload_timeout"
+               and event["attempt"] == 1 for event in first_events)
+
+    retried = client.post(f"/api/publications/{first['id']}/retry").json()
+    assert retried["state"] == "uploaded"
+    after_retry = client.get(history_url)
+    assert after_retry.status_code == 200
+    events = after_retry.json()["events"]
+    assert len(events) > len(first_events)
+    assert events[:len(first_events)] == first_events
+    assert any(event["component"] == "upload" and event["from_status"] == "unknown"
+               and event["to_status"] == "uploaded" and event["attempt"] == 2 for event in events)
+
+    serialized = after_retry.text
+    for private_value in (
+        "Plan privado", "private-idempotency-key", "dto_json", "workout_id", "device_id",
+        "sensitive provider response", "demo-workout",
+    ):
+        assert private_value not in serialized
+    assert client.get("/api/publications/not-an-operation/history").status_code == 404
+
+
 def test_real_publication_unknown_timeout_never_creates_a_second_workout(tmp_path, monkeypatch):
     class AmbiguousExternalGateway(DemoGarminGateway):
         external_effect = True
