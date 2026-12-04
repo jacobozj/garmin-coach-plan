@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { deleteWorkout, retrySimulatedPublication, saveWorkout, simulateWorkoutPublication } from "../actions";
+import { createWorkoutFromTemplate, deleteWorkout, retrySimulatedPublication, saveWorkout, simulateWorkoutPublication } from "../actions";
 import { apiFetch } from "../api";
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ function flattenSteps(steps: Step[], prefix = ""): { key: string; label: string;
   });
 }
 
-export default async function WorkoutsPage({ searchParams }: { searchParams: Promise<{ workout?: string; saved?: string; deleted?: string; error?: string; operation?: string }> }) {
+export default async function WorkoutsPage({ searchParams }: { searchParams: Promise<{ workout?: string; saved?: string; created?: string; deleted?: string; error?: string; operation?: string }> }) {
   const params = await searchParams;
   const listResult = await apiFetch<{ workouts: Workout[] }>("/api/workouts").then((value) => value, () => null);
   const workouts = listResult?.workouts ?? [];
@@ -37,11 +37,14 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
     <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Editor local</span></nav></header>
     <section className="workout-heading"><div><p className="section-kicker">Entrenamientos estructurados</p><h1>Diseña cada bloque.</h1><p>Define pasos, repeticiones y objetivos. Revisa el DTO y prueba el flujo con una simulación local, sin escrituras en Garmin.</p></div><a className="workout-new" href="/workouts">＋ Nuevo workout</a></section>
     {params.saved ? <p className="notice" role="status">Workout guardado. La revisión local quedó actualizada.</p> : null}
+    {params.created ? <p className="notice" role="status">Plantilla copiada a tu biblioteca. Revisa y edita el preview.</p> : null}
     {params.deleted ? <p className="notice" role="status">Workout eliminado junto con sus revisiones.</p> : null}
-    {params.error && !["publish", "retry", "confirm"].includes(params.error) ? <p className="notice workout-error" role="alert">No se pudo guardar o eliminar. Revisa los pasos y vuelve a intentar.</p> : null}
+    {params.error && !["publish", "retry", "confirm"].includes(params.error) ? <p className="notice workout-error" role="alert">No se pudo guardar, copiar la plantilla o eliminar. Revisa los pasos y vuelve a intentar.</p> : null}
     {params.error === "publish" || params.error === "retry" ? <p className="notice workout-error" role="alert">No se pudo completar la simulación. Revisa que el preview siga vigente y vuelve a intentar.</p> : null}
     {params.error === "confirm" ? <p className="notice workout-error" role="alert">Marca la confirmación para iniciar la simulación.</p> : null}
-    {!listResult ? <section className="workout-panel"><h2>API local no disponible</h2><p>Inicia la API para cargar y guardar workouts locales.</p></section> : <div className="workout-layout">
+    {!listResult ? <section className="workout-panel"><h2>API local no disponible</h2><p>Inicia la API para cargar y guardar workouts locales.</p></section> : <>
+      <section className="workout-panel workout-template-panel"><div className="workout-panel-heading"><div><p className="section-kicker">Punto de partida</p><h2>Crear desde plantilla</h2></div><span className="workout-source">Copia local</span></div><p className="workout-hint">Elige una estructura inicial para tu disciplina. Se crea una copia editable; la plantilla no cambia.</p><form action={createWorkoutFromTemplate} className="workout-template-form"><label>Plantilla<select name="template_id" required defaultValue=""><option value="" disabled>Selecciona una disciplina</option><option value="road_endurance">Fondo de ruta</option><option value="mountain_endurance">Fondo MTB</option><option value="running_intervals">Intervalos de running</option><option value="strength_basics">Fuerza · sentadillas</option><option value="mobility_flow">Movilidad general</option></select></label><button type="submit">Crear copia y revisar</button></form></section>
+      <div className="workout-layout">
       <aside className="workout-list"><h2>Biblioteca <span>{workouts.length}</span></h2>{workouts.length ? workouts.map((item) => <Link key={item.id} className={`workout-list-item${item.id === selected?.id ? " selected" : ""}`} href={`/workouts?workout=${encodeURIComponent(item.id)}`}><strong>{item.name}</strong><span>{sports.find(([key]) => key === item.sport)?.[1] ?? item.sport} · revisión {item.revision}</span></Link>) : <p>Aún no hay workouts guardados.</p>}</aside>
       <div className="workout-main">
         <section className="workout-panel"><div className="workout-panel-heading"><div><p className="section-kicker">{selected ? `Revisión ${selected.revision}` : "Borrador nuevo"}</p><h2>{selected ? "Editar workout" : "Crear workout"}</h2></div>{selected ? <span className="workout-source">Solo local</span> : null}</div>
@@ -77,7 +80,8 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
           {operation.state === "failed" || operation.state === "unknown" || operation.state === "pending_upload" ? <form action={retrySimulatedPublication}><input type="hidden" name="workout_id" value={operation.workout_id} /><input type="hidden" name="operation_id" value={operation.id} /><button className="publication-retry" type="submit">Reconciliar y reintentar</button></form> : null}
         </section> : null}
       </div>
-    </div>}
+      </div>
+    </>}
     <footer className="workout-footer">Workouts locales · separados del calendario, las actividades realizadas y las publicaciones Garmin.</footer>
   </main>;
 }

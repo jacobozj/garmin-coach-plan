@@ -11,6 +11,8 @@ export default defineConfig({
   outputDir: "./test-results",
   reporter: "line",
   timeout: 30_000,
+  // The E2E specs share one temporary SQLite database and API process.
+  workers: 1,
   use: {
     baseURL: "http://127.0.0.1:3013",
     channel: "chrome",

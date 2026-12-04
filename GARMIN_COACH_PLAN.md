@@ -526,11 +526,14 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 
 ### Fase 3 — Planificación y Garmin write flow
 - [x] Perfil atleta, zonas y disponibilidad.
-- [ ] Calendario, plan manual multideportivo, plantillas, editor workout/rutinas y preview.
-- [ ] Modelos y registro manual de ejercicios, series, repeticiones, descansos y movilidad.
-- [ ] Mapper de Garmin, validación y registro de operaciones.
-- [ ] Publicación, agendamiento y envío a dispositivo con confirmación y reconciliación.
-- [ ] Importación de actividades si se confirma soporte, o estado no disponible explícito.
+- [x] Calendario semanal, plan manual multideportivo y vínculo entre sesiones planificadas y workouts locales.
+- [x] Plantillas reutilizables para las cinco disciplinas; crean copias locales que se pueden editar.
+- [ ] Editor de workouts guiado; hoy la definición se edita como JSON.
+- [x] Modelos y registro manual de ejercicios, series, repeticiones, descansos y movilidad.
+- [x] Mapper/preview Garmin auditado, validación local y registro durable de operaciones simuladas.
+- [x] Simulación de publicación, agenda y solicitud a dispositivo con confirmación y reconciliación local; los IDs son sintéticos y no hay escritura Garmin real.
+- [ ] Adaptador de escritura Garmin real con verificación externa; requiere autorización concreta antes de cualquier prueba real.
+- [x] Importación de actividad: soporte no disponible en el SHA fijado; estado y limitación documentados, sin éxito simulado.
 **Salida:** el usuario crea una sesión, revisa y confirma; se muestra ID externo y estado real sin duplicación ante retries.
 
 ### Fase 4 — Análisis avanzado y reportes
