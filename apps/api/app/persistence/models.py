@@ -79,6 +79,23 @@ class RecoverySyncJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ReportSnapshot(Base):
+    """Frozen report payload; rows are append-only through the API."""
+    __tablename__ = "report_snapshots"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    period_type: Mapped[str] = mapped_column(String(16))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    timezone: Mapped[str] = mapped_column(String(64))
+    schema_version: Mapped[int] = mapped_column(Integer)
+    calculation_version: Mapped[str] = mapped_column(String(32))
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    source_watermarks: Mapped[dict[str, Any]] = mapped_column(JSON)
+    content_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+
+
 class AthleteProfile(Base):
     __tablename__ = "athlete_profiles"
 

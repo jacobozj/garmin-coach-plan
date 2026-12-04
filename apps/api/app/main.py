@@ -24,6 +24,7 @@ from .garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublication
 from .overview import activity_overview
 from .planning_api import create_planning_router
 from .publication_api import create_publication_router
+from .reporting import create_reports_router
 from .training_metrics import training_metrics
 from .workout_api import create_workout_router
 from .persistence.database import make_session_factory
@@ -189,6 +190,8 @@ def create_app(
     # Publication remains synthetic unless its separate opt-in configuration is valid.
     app.state.synthetic_publication_gateway = publication_gateway
     app.include_router(create_publication_router(sessions, account_id, publication_gateway, True))
+    app.include_router(create_reports_router(sessions, account_id, sync.zone,
+                                             "synthetic" if mode == "demo" else "garmin"))
 
     @app.middleware("http")
     async def require_internal_token(request: Request, call_next):
