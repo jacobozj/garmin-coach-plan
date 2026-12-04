@@ -140,6 +140,7 @@ def test_snapshot_power_curve_uses_period_best_covers_eligible_and_preserves_mis
     assert p1["selected_field_sources"] == ["connect_iq", "fit_standard"]
     assert p30["max_average_watts"] is None and p30["coverage_percent"] == 0.0
     mtb = content["sections"]["power_duration"]["disciplines"]["mountain_biking"]
+    assert mtb["source"] == "not_collected"
     assert all(point["max_average_watts"] is None for point in mtb["points"])
     exported = client.get(f"/api/reports/snapshots/{response.json()['id']}/export?format=csv").text
     assert "power_duration" in exported and "max_of_per_activity" not in exported

@@ -128,7 +128,8 @@ def aggregate_power_curves(rows: list[Activity], activity_source: str) -> dict[s
         methods = sorted({curve["method"] for curve in curves})
         disciplines[discipline] = {
             "available": any(point["max_average_watts"] is not None for point in points),
-            "eligible_activity_count": len(selected), "unit": "W", "source": provenance if selected else "not_collected",
+            "eligible_activity_count": len(selected), "unit": "W",
+            "source": provenance if any(point["max_average_watts"] is not None for point in points) else "not_collected",
             "method": methods[0] if methods else "Ventanas temporales ponderadas; no se cruzan huecos detectados.",
             "aggregation": "Máximo entre los mejores promedios temporales de cada actividad; nunca se promedian curvas.",
             "points": points,
