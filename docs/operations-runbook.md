@@ -8,6 +8,7 @@ Este runbook aplica al uso local descrito en [deployment.md](deployment.md). La 
 2. Abre `http://localhost:3000` y consulta el estado de conexión en la interfaz. En modo real, el estado indica si se detectaron tokens; no abras ni compartas la carpeta de tokens.
 3. Confirma el modo configurado sin imprimir el `.env`. No uses `Get-Content .env`, `env`, `set`, volcados de configuración ni logs completos como diagnóstico.
 4. Registra para soporte únicamente el síntoma, modo demo/real, hora aproximada, acción intentada y estado visible (`partial`, `needs_auth`, `unknown`, etc.). Omite nombres, fechas exactas de actividad e identificadores externos.
+5. Para un resumen agregado de fallos recientes, ejecuta `Invoke-RestMethod http://127.0.0.1:8000/api/diagnostics/operations` en la misma máquina. El endpoint solo acepta la app en modo local y solicitudes loopback.
 
 Si la API no responde, revisa primero que la terminal de Python siga activa. Reiníciala desde la raíz del repositorio con `.\.venv\Scripts\python.exe -m apps.api.app.serve`; para detenerla usa `Ctrl+C`. La web se ejecuta por separado con `npm run dev` en `apps/web`.
 
@@ -21,8 +22,9 @@ La aplicación ya ofrece comprobaciones locales, no un sistema de monitorizació
 | Conexión Garmin/MCP | `GET /api/connection` o indicador de la interfaz | Separa modo demo/real, proceso MCP disponible y conexión pendiente. No publiques la respuesta en un issue. |
 | Última sincronización completada | `GET /api/cache-status` o portada | Indica última finalización de actividades y recuperación junto con zona horaria; vacío significa que aún no hay job exitoso. |
 | Progreso/resultado de un job | La interfaz o `GET /api/sync/{job_id}` y `GET /api/recovery/sync/{job_id}` | Distingue trabajo en curso, `succeeded`, `partial` y `needs_auth`. No compartas IDs de job de datos reales. |
+| Diagnóstico agregado | `GET /api/diagnostics/operations` | Cuenta estados recientes de sync de actividades, recuperación y publicaciones. Solo devuelve contadores por estado/componentes, no IDs, errores ni datos de Garmin. |
 
-No hay exportación de métricas, alertas automáticas ni recolección remota. Para un reporte de fallo conserva solo el estado y una hora aproximada, no el JSON entero.
+El diagnóstico usa una ventana móvil de 30 días, calculada desde `created_at` UTC de jobs/publicaciones. Los contadores se consultan bajo demanda y no se guardan como telemetría. La respuesta no informa fechas ni actividad de salud; tampoco incluye errores detallados, estado de MCP, integridad SQLite o latencia. Úsala junto con `/healthz` y `/api/connection`; no es un sistema de alertas o monitorización central. No se expone en `APP_ENV=cloud` ni a clientes con IP no loopback. No existe envío ni recolección remota. Para reportar un fallo conserva solo el síntoma y contadores pertinentes, no el JSON entero.
 
 ## Fallos frecuentes
 
