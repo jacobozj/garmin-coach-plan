@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
@@ -84,3 +84,81 @@ def test_empty_custom_preview_and_invalid_period(tmp_path, monkeypatch):
     assert sleep["value"] is None and sleep["numerator"] == 0 and sleep["denominator"] == 29
     assert client.get("/api/reports/preview?period_type=week").status_code == 422
     assert client.post("/api/reports/snapshots?period_type=custom&start_date=2026-02-03&end_date=2026-02-01").status_code == 422
+
+
+def test_snapshot_aggregates_all_activities_in_batches_by_discipline(tmp_path, monkeypatch):
+    client, sessions = client_for(tmp_path, monkeypatch)
+    now = datetime(2026, 2, 3, tzinfo=timezone.utc)
+    with sessions.begin() as db:
+        for i, hr in enumerate((100, 110, None, 130, 140)):
+            db.add(Activity(account_id="demo", external_id=f"private-run-{i}", name=f"Private name {i}",
+                sport="running", start_utc=now, local_date=date(2026, 2, 3), duration_s=1000 + i,
+                distance_m=5000, source_json={}, detail_json={"avg_hr_bpm": hr} if hr is not None else {},
+                detail_loaded_at=now, power_json=None, updated_at=now))
+        for i in range(2):
+            db.add(Activity(account_id="demo", external_id=f"private-mtb-{i}", name=f"MTB private {i}",
+                sport="mountain_biking", start_utc=now, local_date=date(2026, 2, 4), duration_s=2000,
+                distance_m=10000, source_json={}, detail_json={"avg_hr_bpm": 150 + i},
+                detail_loaded_at=now, power_json=None, updated_at=now))
+    snapshot = client.post("/api/reports/snapshots?period_type=week&reference_date=2026-02-04").json()
+    content = snapshot["content"]
+    running = content["sections"]["comparison"]["disciplines"]["running"]
+    hr = next(metric for metric in running["metrics"] if metric["key"] == "avg_hr_bpm")
+    assert (running["eligible_activity_count"], hr["value"], hr["numerator"], hr["denominator"], hr["coverage_percent"]) == (5, 120, 4, 5, 80.0)
+    mtb = content["sections"]["comparison"]["disciplines"]["mountain_biking"]
+    assert mtb["eligible_activity_count"] == 2
+    serialized = str(content)
+    assert "private-run-" not in serialized and "private-mtb-" not in serialized
+    assert "Private name" not in serialized and "MTB private" not in serialized
+
+
+def _curve_samples(seconds: int, watts: float, sample_source: str = "fit_standard"):
+    return [{"timestamp": (datetime(2026, 2, 3, tzinfo=timezone.utc) + timedelta(seconds=i)).isoformat(),
+             "watts": watts, "unit": "watts", "source": sample_source} for i in range(seconds)]
+
+
+def test_snapshot_power_curve_uses_period_best_covers_eligible_and_preserves_missing(tmp_path, monkeypatch):
+    client, sessions = client_for(tmp_path, monkeypatch)
+    now = datetime(2026, 2, 3, tzinfo=timezone.utc)
+    with sessions.begin() as db:
+        for i, cache in enumerate((
+            {"record_count": 20, "samples": _curve_samples(20, 200)},
+            {"record_count": 20, "samples": _curve_samples(20, 300, "connect_iq")},
+            None,
+        )):
+            db.add(Activity(account_id="demo", external_id=f"private-bike-{i}", name=f"Private bike {i}",
+                sport="road_biking", start_utc=now, local_date=date(2026, 2, 3), duration_s=1000,
+                distance_m=5000, source_json={}, detail_json={}, detail_loaded_at=now,
+                power_json=cache, updated_at=now))
+    response = client.post("/api/reports/snapshots?period_type=week&reference_date=2026-02-04")
+    assert response.status_code == 201
+    content = response.json()["content"]
+    road = content["sections"]["power_duration"]["disciplines"]["road_biking"]
+    p1 = next(point for point in road["points"] if point["duration_seconds"] == 1)
+    p30 = next(point for point in road["points"] if point["duration_seconds"] == 30)
+    assert (p1["max_average_watts"], p1["contributing_activity_count"], p1["eligible_activity_count"], p1["coverage_percent"]) == (300, 2, 3, 66.7)
+    assert p1["selected_field_sources"] == ["connect_iq", "fit_standard"]
+    assert p30["max_average_watts"] is None and p30["coverage_percent"] == 0.0
+    mtb = content["sections"]["power_duration"]["disciplines"]["mountain_biking"]
+    assert all(point["max_average_watts"] is None for point in mtb["points"])
+    exported = client.get(f"/api/reports/snapshots/{response.json()['id']}/export?format=csv").text
+    assert "power_duration" in exported and "max_of_per_activity" not in exported
+    assert "connect_iq+fit_standard" in exported
+    assert "private-bike-" not in exported and "Private bike" not in exported
+
+
+def test_report_snapshot_comparison_uses_account_scoped_rows(tmp_path, monkeypatch):
+    client, sessions = client_for(tmp_path, monkeypatch)
+    now = datetime(2026, 2, 3, tzinfo=timezone.utc)
+    with sessions.begin() as db:
+        for account, index in (("demo", 1), ("other", 900)):
+            db.add(Activity(account_id=account, external_id=f"private-{index}", name=f"Private {index}",
+                sport="running", start_utc=now, local_date=date(2026, 2, 3), duration_s=index,
+                distance_m=100, source_json={"avg_hr_bpm": index}, detail_json={}, updated_at=now))
+            db.add(Activity(account_id=account, external_id=f"private-{index + 1}", name=f"Private {index + 1}",
+                sport="running", start_utc=now, local_date=date(2026, 2, 3), duration_s=index + 1,
+                distance_m=100, source_json={"avg_hr_bpm": index + 1}, detail_json={}, updated_at=now))
+    content = client.get("/api/reports/preview?period_type=week&reference_date=2026-02-04").json()
+    hr = next(metric for metric in content["sections"]["comparison"]["disciplines"]["running"]["metrics"] if metric["key"] == "avg_hr_bpm")
+    assert hr["value"] == 1.5
+    assert "900" not in str(content)
