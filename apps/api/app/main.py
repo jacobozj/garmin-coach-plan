@@ -23,6 +23,7 @@ from .garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublication
 from .overview import activity_overview
 from .planning_api import create_planning_router
 from .publication_api import create_publication_router
+from .training_metrics import training_metrics
 from .workout_api import create_workout_router
 from .persistence.database import make_session_factory
 from .persistence.models import Activity, AthleteProfile, DailyMetric, RecoverySyncJob, SyncJob
@@ -237,6 +238,29 @@ def create_app(
             end_date = on_date or demo_latest or datetime.now(sync.zone).date()
             summary = activity_overview(db, account_id, end_date, days)
         return {"mode": mode, "source": "synthetic" if mode == "demo" else "garmin", **summary}
+
+    @app.get("/api/analytics/summary")
+    def analytics_summary(from_date: date | None = None, to_date: date | None = None) -> dict:
+        if (from_date is None) != (to_date is None):
+            raise HTTPException(status_code=422, detail="Indica ambas fechas o ninguna")
+        if from_date and to_date and from_date > to_date:
+            raise HTTPException(status_code=422, detail="La fecha inicial supera la fecha final")
+        with sessions() as db:
+            demo_latest = db.scalar(select(func.max(Activity.local_date)).where(
+                Activity.account_id == account_id,
+            )) if mode == "demo" else None
+            end_date = to_date or demo_latest or datetime.now(sync.zone).date()
+            start_date = from_date or end_date - timedelta(days=27)
+            summary = training_metrics(
+                db, account_id, start_date, end_date,
+                activity_source="synthetic" if mode == "demo" else "garmin",
+            )
+        return {
+            "mode": mode,
+            "source": "synthetic" if mode == "demo" else "garmin",
+            "timezone": sync.zone.key,
+            **summary,
+        }
 
     @app.get("/api/profile")
     def athlete_profile() -> dict:
