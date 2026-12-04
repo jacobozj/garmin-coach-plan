@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from .activity_analytics import ActivityComparisonRequest, compare_activities, power_duration_curve
 from .athlete_profile import AthleteProfileInput
 from .garmin.demo import DemoGarminGateway, SYNTHETIC_CONNECT_IQ_APP_ID
 from .garmin.activity_detail import curate_activity_detail
@@ -113,6 +114,9 @@ def create_app(
                 "summary": {key: value for key, value in cached.items() if key not in {"samples", "mapping_hash", "developer_field_candidates"}} if status in {"loaded", "empty"} else None,
                 "developer_field_candidates": cached.get("developer_field_candidates", []) if status in {"loaded", "empty"} else [],
                 "samples": chart_samples(cached.get("samples", [])) if status == "loaded" else [],
+                "power_curve": power_duration_curve(
+                    cached, "synthetic_fixture" if mode == "demo" else "garmin_fit_original",
+                ) if status in {"loaded", "empty"} else None,
             }
 
     async def run_activity_job(job_id: str) -> None:
@@ -261,6 +265,27 @@ def create_app(
             "timezone": sync.zone.key,
             **summary,
         }
+
+    @app.post("/api/analytics/compare")
+    def compare_activity_request(payload: ActivityComparisonRequest) -> dict:
+        with sessions() as db:
+            rows = db.scalars(select(Activity).where(
+                Activity.account_id == account_id,
+                Activity.external_id.in_(payload.activity_ids),
+            )).all()
+            by_id = {row.external_id: row for row in rows}
+            missing = [activity_id for activity_id in payload.activity_ids if activity_id not in by_id]
+            if missing:
+                raise HTTPException(status_code=404, detail="Una o más actividades no están disponibles en la caché local")
+            ordered_rows = [by_id[activity_id] for activity_id in payload.activity_ids]
+            try:
+                comparison = compare_activities(
+                    ordered_rows,
+                    "synthetic_fixture" if mode == "demo" else "garmin_activity_cache",
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"mode": mode, **comparison}
 
     @app.get("/api/profile")
     def athlete_profile() -> dict:
