@@ -12,6 +12,9 @@ test("potencia FIT sintética se consulta una vez y se muestra sin ubicación", 
   await expect(page.getByText("162,5 W")).toBeVisible();
   await expect(page.getByText("4 / 4 (100 %)")).toBeVisible();
   await expect(page.getByRole("img", { name: /Muestras de potencia/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Curva potencia-duración" })).toBeVisible();
+  await expect(page.getByText(/Procedencia: Fixture sintética · campo elegido: Garmin Connect IQ configurado/)).toBeVisible();
+  await expect(page.getByText("4 muestras válidas de 4 registros", { exact: false })).toBeVisible();
   await expect(page.getByText(/position_lat|position_long/)).toHaveCount(0);
   await page.getByText(/Metadatos Connect IQ detectados/).click();
   await expect(page.getByText("00000000000000000000000000000001")).toBeVisible();

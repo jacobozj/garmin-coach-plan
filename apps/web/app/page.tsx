@@ -111,7 +111,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       <RecoveryPanel data={recentRecovery} trend={recoveryTrend} />
 
       <section className="history" aria-labelledby="history-title">
-        <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><span>{page?.total ?? 0} en el historial</span></div>
+        <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><div className="section-heading-actions"><Link className="compare-entry" href="/activities/compare">Comparar actividades</Link><span>{page?.total ?? 0} en el historial</span></div></div>
         {invalidRange ? <p className="notice error" role="alert">La fecha inicial debe ser anterior o igual a la fecha final.</p> : null}
         <form className="history-filters" action="/" method="get">
           <label>Buscar por nombre<input name="search" autoComplete="off" defaultValue={params.search ?? ""} maxLength={100} placeholder="Ej. carrera…" /></label>

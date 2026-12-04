@@ -97,6 +97,22 @@ export type ActivityPower = {
   status: "unsupported" | "unloaded" | "loaded" | "empty";
   loaded_at: string | null;
   summary: ActivityPowerSummary | null;
+  power_curve?: {
+    status: "loaded" | "empty" | "invalid_cache";
+    source: "synthetic_fixture" | "garmin_fit_original";
+    selected_field_source: "fit_standard" | "connect_iq" | null;
+    excluded_source_sample_count: number;
+    unit: "W";
+    record_count: number;
+    sample_count: number;
+    coverage_percent: number;
+    invalid_sample_count: number;
+    duplicate_timestamp_count: number;
+    gap_count: number;
+    median_interval_seconds: number | null;
+    method: string;
+    points: { duration_seconds: number; max_average_watts: number | null; qualifying_windows: number }[];
+  } | null;
   developer_field_candidates: {
     application_id: string | null;
     developer_data_index: number;

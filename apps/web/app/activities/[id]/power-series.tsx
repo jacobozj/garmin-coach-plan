@@ -15,6 +15,18 @@ export function PowerSeries({ power }: { power: ActivityPower }) {
   const y = (watts: number) => 177 - (watts / maximum) * 150;
   const sources = [...new Set(valid.map((sample) => sample.source))]
     .map((source) => source === "connect_iq" ? "Connect IQ (campo configurado)" : "Potencia FIT estándar");
+  const curve = power.power_curve;
+  const curveProvenance = curve?.source === "synthetic_fixture" ? "Fixture sintética" : "FIT original de Garmin";
+  const curveFieldSource = curve?.selected_field_source === "connect_iq"
+    ? "Garmin Connect IQ configurado"
+    : curve?.selected_field_source === "fit_standard"
+      ? "Potencia FIT estándar"
+      : "Sin fuente de potencia";
+  const curvePoints = curve?.points.filter((point) => point.max_average_watts != null) ?? [];
+  const curveMax = Math.max(1, ...curvePoints.map((point) => point.max_average_watts ?? 0));
+  const curveX = (seconds: number) => 28 + (Math.log(seconds) / Math.log(1200)) * 704;
+  const curveY = (watts: number) => 166 - (watts / curveMax) * 136;
+  const durationLabel = (seconds: number) => seconds < 60 ? `${seconds} s` : `${seconds / 60} min`;
 
   return <div className="power-series">
     {summary ? <>
@@ -40,6 +52,18 @@ export function PowerSeries({ power }: { power: ActivityPower }) {
       {summary.duplicate_timestamp_count > 0 ? <p className="power-footnote">{summary.duplicate_timestamp_count} registros con timestamp duplicado se excluyeron.</p> : null}
       <p className="power-footnote">La potencia normalizada no se calcula a partir de esta caché. El FIT original puede no incluir ediciones posteriores de Garmin Connect.</p>
     </> : null}
+    {curve ? <section className="power-duration-curve" aria-labelledby="power-duration-title">
+      <div className="power-duration-heading"><div><h3 id="power-duration-title">Curva potencia-duración</h3><p>Mejor promedio temporal por ventana; solo muestras FIT ya guardadas.</p></div><span>{curve.coverage_percent.toLocaleString("es-CO", { maximumFractionDigits: 1 })}% cobertura</span></div>
+      <p className="power-footnote">Procedencia: {curveProvenance} · campo elegido: {curveFieldSource} · {curve.sample_count} muestras válidas de {curve.record_count} registros ({curve.coverage_percent.toLocaleString("es-CO", { maximumFractionDigits: 1 })}% cobertura) · {curve.excluded_source_sample_count} muestras de otra fuente excluidas · {curve.gap_count} huecos excluidos. {curve.method}</p>
+      {curvePoints.length >= 2 ? <svg className="power-duration-chart" viewBox="0 0 760 190" role="img" aria-label="Curva de los mejores promedios de potencia por duración">
+        <line x1="28" y1="166" x2="732" y2="166" stroke="currentColor" opacity=".35" />
+        <line x1="28" y1="22" x2="28" y2="166" stroke="currentColor" opacity=".35" />
+        <polyline points={curvePoints.map((point) => `${curveX(point.duration_seconds)},${curveY(point.max_average_watts ?? 0)}`).join(" ")} fill="none" stroke="var(--teal)" strokeWidth="3" />
+        {curvePoints.map((point) => <circle key={point.duration_seconds} cx={curveX(point.duration_seconds)} cy={curveY(point.max_average_watts ?? 0)} r="4" fill="var(--teal)" />)}
+      </svg> : null}
+      <div className="power-duration-table-wrap"><table className="power-duration-table"><thead><tr><th>Ventana</th><th>Mejor promedio</th><th>Ventanas completas</th></tr></thead><tbody>{curve.points.map((point) => <tr key={point.duration_seconds}><th scope="row">{durationLabel(point.duration_seconds)}</th><td>{number(point.max_average_watts, "W")}</td><td>{point.qualifying_windows.toLocaleString("es-CO")}</td></tr>)}</tbody></table></div>
+      {curve.invalid_sample_count || curve.duplicate_timestamp_count ? <p className="power-footnote">Excluidas: {curve.invalid_sample_count} muestras inválidas y {curve.duplicate_timestamp_count} timestamps duplicados.</p> : null}
+    </section> : null}
     {power.developer_field_candidates.length ? <details className="power-field-candidates">
       <summary>Metadatos Connect IQ detectados ({power.developer_field_candidates.length})</summary>
       <p>{power.mode === "demo" ? "Metadatos y valores sintéticos de demostración; no representan una aplicación real." : "Para configurar un campo se usa Application ID, developer data index y número de campo; el nombre por sí solo no identifica el dato."}</p>
