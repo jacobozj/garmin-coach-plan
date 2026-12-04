@@ -2,6 +2,8 @@
 
 Los workouts son definiciones estructuradas locales, separadas de actividades realizadas, sesiones del calendario y workouts publicados. Todas las rutas están limitadas a la cuenta local activa. `source` es `manual`; CRUD, revisiones y preview no llaman al GarminGateway ni producen efectos externos. Una sesión planificada puede vincular un workout local de la misma cuenta y disciplina; la eliminación del workout desvincula las sesiones y conserva su historial.
 
+La interfaz ofrece plantillas locales iniciales para ruta, MTB, running, fuerza y movilidad. Elegir una crea una copia editable en la biblioteca; no se sincroniza ni publica la plantilla fuente. Los bloques y objetivos siguen las mismas reglas de validación y preview que cualquier workout creado manualmente.
+
 ## API
 
 - `GET /api/workouts`: lista definiciones locales.

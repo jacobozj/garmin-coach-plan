@@ -4,6 +4,35 @@ import { redirect } from "next/navigation";
 import { createHash } from "node:crypto";
 import { apiFetch, type AthleteProfile, type AthleteProfileResponse, type ProfileSport, type SyncJob, type TrainingPlanCreated, type TrainingZone } from "./api";
 
+const workoutTemplates = {
+  road_endurance: { name: "Fondo de ruta", sport: "road_cycling", steps: [
+    { kind: "warmup", duration_type: "seconds", duration_value: 600 },
+    { kind: "interval", duration_type: "seconds", duration_value: 2400 },
+    { kind: "cooldown", duration_type: "seconds", duration_value: 300 },
+  ] },
+  mountain_endurance: { name: "Fondo MTB", sport: "mountain_biking", steps: [
+    { kind: "warmup", duration_type: "seconds", duration_value: 600 },
+    { kind: "interval", duration_type: "seconds", duration_value: 1800 },
+    { kind: "cooldown", duration_type: "seconds", duration_value: 300 },
+  ] },
+  running_intervals: { name: "Intervalos de running", sport: "running", steps: [
+    { kind: "warmup", duration_type: "seconds", duration_value: 600 },
+    { kind: "repeat", repeat_count: 4, steps: [
+      { kind: "interval", duration_type: "seconds", duration_value: 240 },
+      { kind: "recovery", duration_type: "seconds", duration_value: 120 },
+    ] },
+    { kind: "cooldown", duration_type: "seconds", duration_value: 300 },
+  ] },
+  strength_basics: { name: "Fuerza · sentadillas", sport: "strength", steps: [
+    { kind: "interval", duration_type: "repetitions", duration_value: 8, category: "SQUAT", exercise_name: "BARBELL_SQUAT" },
+  ] },
+  mobility_flow: { name: "Movilidad general", sport: "mobility", steps: [
+    { kind: "warmup", duration_type: "seconds", duration_value: 300, notes: "Movilidad articular suave" },
+    { kind: "interval", duration_type: "seconds", duration_value: 600, notes: "Secuencia de movilidad controlada" },
+    { kind: "cooldown", duration_type: "seconds", duration_value: 300, notes: "Respiración y relajación" },
+  ] },
+} as const;
+
 export async function startSync() {
   try {
     const job = await apiFetch<SyncJob>("/api/sync", { method: "POST" });
@@ -182,6 +211,22 @@ export async function saveWorkout(formData: FormData) {
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error) throw error;
     redirect(id ? `/workouts?workout=${encodeURIComponent(id)}&error=save` : "/workouts?error=save");
+  }
+}
+
+export async function createWorkoutFromTemplate(formData: FormData) {
+  const templateId = String(formData.get("template_id") ?? "") as keyof typeof workoutTemplates;
+  const template = workoutTemplates[templateId];
+  if (!template) redirect("/workouts?error=template");
+  try {
+    const result = await apiFetch<{ workout: { id: string } }>("/api/workouts", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: template.name, sport: template.sport, steps: template.steps }),
+    });
+    redirect(`/workouts?workout=${encodeURIComponent(result.workout.id)}&created=1`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect("/workouts?error=template");
   }
 }
 
