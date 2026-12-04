@@ -21,7 +21,7 @@ jobs:
       APP_ENV: local
       GARMIN_MODE: demo
       GARMIN_WORKOUT_WRITES_ENABLED: "false"
-      GARMIN_TOKEN_DIR: ${{ runner.temp }}/garmin-tokens-empty
+      GARMIN_TOKEN_DIR: ./data/ci-empty-tokens
       DATABASE_URL: sqlite:///./data/ci-api.db
     steps:
       - name: Checkout
@@ -51,7 +51,7 @@ jobs:
       APP_ENV: local
       GARMIN_MODE: demo
       GARMIN_WORKOUT_WRITES_ENABLED: "false"
-      GARMIN_TOKEN_DIR: ${{ runner.temp }}/garmin-tokens-empty
+      GARMIN_TOKEN_DIR: ./data/ci-empty-tokens
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
