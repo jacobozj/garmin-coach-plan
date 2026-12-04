@@ -4,6 +4,8 @@ Los workouts son definiciones estructuradas locales, separadas de actividades re
 
 La interfaz ofrece plantillas locales iniciales para ruta, MTB, running, fuerza y movilidad. Elegir una crea una copia editable en la biblioteca; no se sincroniza ni publica la plantilla fuente. Los bloques y objetivos siguen las mismas reglas de validación y preview que cualquier workout creado manualmente.
 
+El editor visual permite cambiar la disciplina y el nombre; añadir, quitar, reordenar y editar pasos anidados; ajustar unidades, objetivos, notas, ejercicios de fuerza y bloques repetidos. Un paso nuevo no recibe duración inventada: hay que completarla antes de guardar. El preview muestra la última revisión guardada y se recalcula al guardar los cambios.
+
 ## API
 
 - `GET /api/workouts`: lista definiciones locales.

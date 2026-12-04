@@ -528,7 +528,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [x] Perfil atleta, zonas y disponibilidad.
 - [x] Calendario semanal, plan manual multideportivo y vínculo entre sesiones planificadas y workouts locales.
 - [x] Plantillas reutilizables para las cinco disciplinas; crean copias locales que se pueden editar.
-- [ ] Editor de workouts guiado; hoy la definición se edita como JSON.
+- [x] Editor guiado de workouts: pasos, bloques repeat, duración, targets y metadatos de fuerza; campos nuevos quedan vacíos en vez de asumir métricas.
 - [x] Modelos y registro manual de ejercicios, series, repeticiones, descansos y movilidad.
 - [x] Mapper/preview Garmin auditado, validación local y registro durable de operaciones simuladas.
 - [x] Simulación de publicación, agenda y solicitud a dispositivo con confirmación y reconciliación local; los IDs son sintéticos y no hay escritura Garmin real.
