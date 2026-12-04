@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { apiFetch, type ActivityOverview, type ActivityPage, type CacheStatus, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
+import { apiFetch, type ActivityPage, type AnalyticsSummary, type CacheStatus, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
 import { startHistorySync, startOlderRecoverySync, startSync } from "./actions";
 import { OverviewPanel } from "./overview-panel";
 import { RecoveryPanel } from "./recovery-panel";
@@ -48,7 +48,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     apiFetch<RecoveryPage>("/api/recovery/recent?days=28"),
     apiFetch<ConnectionStatus>("/api/connection"),
     apiFetch<CacheStatus>("/api/cache-status"),
-    apiFetch<ActivityOverview>("/api/overview?days=28"),
+    apiFetch<AnalyticsSummary>("/api/analytics/summary"),
   ]);
   const page = pageResult.status === "fulfilled" ? pageResult.value : null;
   const job = jobResult.status === "fulfilled" ? jobResult.value : null;

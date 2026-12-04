@@ -39,7 +39,7 @@ test.describe.serial("recorrido demo de fase 2", () => {
     const overview = page.getByRole("region", { name: "Tu actividad por deporte" });
     await expect(overview.locator(".overview-sport")).toHaveCount(5);
     const strength = overview.locator(".overview-sport").filter({ has: page.getByRole("heading", { name: "Fuerza" }) });
-    await expect(strength.getByText("Cobertura: tiempo 1/1")).toBeVisible();
+    await expect(strength.getByText(/Cobertura 1\/1 · 100%/)).toBeVisible();
     await expect(strength.getByText("Distancia registrada")).toHaveCount(0);
     await overview.screenshot({ path: "test-results/desktop-overview.png" });
 

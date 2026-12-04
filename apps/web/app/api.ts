@@ -16,20 +16,40 @@ export type ActivityPage = {
   activities: Activity[];
 };
 
-export type ActivityOverview = {
+export type AnalyticsMetric = {
+  value: number | null;
+  unit: string;
+  sample_count: number;
+  eligible_count: number;
+  coverage_percent: number;
+  source: string;
+  available?: boolean;
+  reason?: string;
+  basis?: string;
+  interpretation?: string;
+};
+
+export type AnalyticsSummary = {
   mode: "demo" | "real";
   source: "synthetic" | "garmin";
+  timezone: string;
   start_date: string;
   end_date: string;
   activity_count: number;
-  sports: {
-    sport: string;
+  disciplines: Record<string, {
     activity_count: number;
-    duration_seconds: number | null;
-    duration_count: number;
-    distance_meters: number | null;
-    distance_count: number;
-  }[];
+    duration_seconds: AnalyticsMetric;
+    distance_meters: AnalyticsMetric;
+    recorded_duration_pace_seconds_per_km?: AnalyticsMetric;
+    executed_set_volume?: AnalyticsMetric;
+    plan_adherence?: {
+      completed_sessions: number;
+      eligible_sessions: number;
+      percent: number | null;
+      unit: "percent";
+      source: string;
+    };
+  }>;
 };
 
 export type ActivityDetail = {
