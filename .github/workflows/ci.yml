@@ -1,0 +1,98 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API tests
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: local
+      GARMIN_MODE: demo
+      GARMIN_WORKOUT_WRITES_ENABLED: "false"
+      GARMIN_TOKEN_DIR: ./data/ci-empty-tokens
+      DATABASE_URL: sqlite:///./data/ci-api.db
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked API and test dependencies
+        run: uv sync --locked --extra test --extra garmin
+
+      - name: Run API tests with synthetic data and MCP contracts
+        run: uv run --locked python -m pytest -q
+
+  web:
+    name: Web checks and E2E
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: local
+      GARMIN_MODE: demo
+      GARMIN_WORKOUT_WRITES_ENABLED: "false"
+      GARMIN_TOKEN_DIR: ./data/ci-empty-tokens
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Install locked API runtime for demo E2E server
+        run: uv sync --locked
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Install locked web dependencies
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Check TypeScript
+        working-directory: apps/web
+        run: npm run typecheck
+
+      - name: Build web app
+        working-directory: apps/web
+        run: npm run build
+
+      - name: Install Chrome for Playwright
+        working-directory: apps/web
+        run: npx playwright install --with-deps chrome
+
+      - name: Run browser E2E and PWA tests
+        working-directory: apps/web
+        run: npm run test:e2e

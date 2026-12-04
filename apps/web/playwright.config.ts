@@ -3,7 +3,10 @@ import os from "node:os";
 import path from "node:path";
 
 const repositoryRoot = path.resolve(__dirname, "../..");
-const python = process.env.E2E_PYTHON ?? path.join(repositoryRoot, ".venv", "Scripts", "python.exe");
+const virtualenvPython = process.platform === "win32"
+  ? path.join(repositoryRoot, ".venv", "Scripts", "python.exe")
+  : path.join(repositoryRoot, ".venv", "bin", "python");
+const python = process.env.E2E_PYTHON ?? virtualenvPython;
 const database = path.join(os.tmpdir(), `garmin-coach-pwa-${process.pid}.db`).replaceAll("\\", "/");
 
 export default defineConfig({
@@ -25,6 +28,7 @@ export default defineConfig({
       env: {
         DATABASE_URL: `sqlite:///${database}`,
         GARMIN_MODE: "demo",
+        GARMIN_WORKOUT_WRITES_ENABLED: "false",
         PORT: "8013",
       },
       url: "http://127.0.0.1:8013/api/connection",
