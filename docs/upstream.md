@@ -92,4 +92,4 @@ Las herramientas adicionales para series y recorrido, junto con sus límites de 
 
 ## Actualización
 
-En una rama propia, cambiar el SHA del extra `[garmin]`, registrar SHA antiguo/nuevo, ejecutar `tools/list`, comparar nombres y esquemas con el snapshot, probar la lectura en demo y con una cuenta autorizada, y verificar rollback. Nunca ejecutar escrituras reales durante esta comprobación. Volver al SHA anterior si cambian contratos o falla la integración.
+El procedimiento reproducible de actualización y rollback está en el [runbook operativo](operations-runbook.md#actualizar-el-contrato-de-garmin-mcp). Mantener el SHA anterior/nuevo y comparar los contratos capturados antes de proponer una integración; no ejecutar escrituras reales durante esa comprobación.

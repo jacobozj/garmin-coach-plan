@@ -16,3 +16,5 @@ La interfaz prioriza botones y vistas: estado de conexión, sincronización y ac
 La API sirve la caché SQLite al arrancar sin esperar la inicialización de Garmin MCP. La conexión MCP continúa en segundo plano; un job interrumpido se reanuda después de ese intento. La página distingue el estado «conectando» de «no disponible».
 
 Para una futura PWA remota, reevaluar Vercel para Next.js y un host Python persistente para API + MCP sin exigir contenedores. Antes de publicar datos reales habrá que implementar autenticación de usuario, HTTPS, respaldo/restauración y almacenamiento persistente de datos y tokens. No hay servicios externos contratados ni desplegados.
+
+Los pasos de diagnóstico local, recuperación segura y actualización/rollback de Garmin MCP están en el [runbook operativo](operations-runbook.md). El runbook no habilita acceso remoto ni cambia la versión fijada.
