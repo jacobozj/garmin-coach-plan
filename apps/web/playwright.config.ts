@@ -28,6 +28,7 @@ export default defineConfig({
       env: {
         DATABASE_URL: `sqlite:///${database}`,
         GARMIN_MODE: "demo",
+        GARMIN_WORKOUT_WRITES_ENABLED: "false",
         PORT: "8013",
       },
       url: "http://127.0.0.1:8013/api/connection",
