@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 
 
 READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_activity_fit_messages,get_activity_power_fit,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
+PUBLICATION_ALLOWLIST = "get_workouts,get_workout_by_id,get_scheduled_workouts,upload_workout,schedule_workout"
 
 
 def _read_error(message: str) -> GarminUnavailable:
@@ -42,6 +43,8 @@ def token_directory() -> Path:
 
 
 class LocalMcpGarminGateway:
+    enabled_tools = READ_ALLOWLIST
+
     def __init__(self, token_dir: Path | None = None):
         self.token_dir = token_dir or token_directory()
         self._stack: AsyncExitStack | None = None
@@ -56,7 +59,7 @@ class LocalMcpGarminGateway:
             env.pop(key, None)
         env["GARMINTOKENS"] = str(self.token_dir)
         env["GARMIN_MCP_TRANSPORT"] = "stdio"
-        env["GARMIN_ENABLED_TOOLS"] = READ_ALLOWLIST
+        env["GARMIN_ENABLED_TOOLS"] = self.enabled_tools
         params = StdioServerParameters(command=sys.executable, args=["-m", "apps.api.app.garmin.local_mcp_extension"], env=env)
         stack = AsyncExitStack()
         try:
@@ -226,3 +229,180 @@ class LocalMcpGarminGateway:
         if str(payload.get("activity_id")) != str(int(activity_id)):
             raise GarminUnavailable("El FIT no corresponde a la actividad solicitada")
         return payload
+
+
+def _contains_expected_fields(expected: Any, actual: Any) -> bool:
+    """Compare only the submitted DTO fields; Garmin may add server metadata."""
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            key in actual and _contains_expected_fields(value, actual[key])
+            for key, value in expected.items()
+        )
+    if isinstance(expected, list):
+        return isinstance(actual, list) and len(expected) == len(actual) and all(
+            _contains_expected_fields(wanted, got) for wanted, got in zip(expected, actual)
+        )
+    return expected == actual
+
+
+class LocalMcpWorkoutPublicationGateway(LocalMcpGarminGateway):
+    """Narrow MCP adapter for confirmed workout creation and calendar scheduling.
+
+    This adapter is constructed only when the local user explicitly enables
+    workout writes. Device queue requests are intentionally unsupported because
+    the pinned upstream exposes no request ID or idempotent retry contract.
+    """
+
+    enabled_tools = PUBLICATION_ALLOWLIST
+    external_effect = True
+    supports_device_delivery = False
+    retry_unknown_device_safe = False
+    _publication_tools = frozenset(PUBLICATION_ALLOWLIST.split(","))
+
+    def __init__(self, token_dir: Path | None = None):
+        super().__init__(token_dir)
+        self._created_by_key: dict[str, dict[str, Any]] = {}
+        self._scheduled_by_key: dict[str, dict[str, Any]] = {}
+
+    async def _publication_text(self, tool_name: str, arguments: dict[str, Any]) -> str:
+        if tool_name not in self._publication_tools:
+            raise GarminUnavailable("Operación MCP de publicación no permitida")
+        result = await self._request("call_tool", tool_name, arguments)
+        blocks = [block.text for block in result.content if block.type == "text"]
+        if result.isError or len(blocks) != 1:
+            raise GarminUnavailable("Respuesta MCP de publicación inesperada")
+        return blocks[0]
+
+    async def _publication_json(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+        text = await self._publication_text(tool_name, arguments)
+        if text.startswith("Error ") or text.startswith("No "):
+            raise GarminUnavailable("Garmin no pudo verificar la operación de workout")
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Respuesta de workout no estructurada") from exc
+        if not isinstance(payload, dict):
+            raise GarminUnavailable("Respuesta de workout inválida")
+        return payload
+
+    async def _workout_matches(self, workout_id: str, dto: dict[str, Any]) -> bool:
+        detail = await self._publication_json(
+            "get_workout_by_id", {"workout_id": workout_id, "raw": True}
+        )
+        return _contains_expected_fields(dto, detail)
+
+    async def find_created_workout(
+        self, dto: dict[str, Any], idempotency_key: str
+    ) -> dict[str, Any] | None:
+        known = self._created_by_key.get(idempotency_key)
+        if known is not None:
+            return known
+        text = await self._publication_text("get_workouts", {})
+        if text == "No workouts found.":
+            return None
+        try:
+            listing = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Lista de workouts no estructurada") from exc
+        candidates = listing.get("workouts") if isinstance(listing, dict) else None
+        if not isinstance(candidates, list):
+            raise GarminUnavailable("Lista de workouts inválida")
+        name = dto.get("workoutName")
+        matching: list[str] = []
+        for candidate in candidates:
+            workout_id = candidate.get("id") if isinstance(candidate, dict) else None
+            if not workout_id or candidate.get("name") != name:
+                continue
+            try:
+                if await self._workout_matches(str(workout_id), dto):
+                    matching.append(str(workout_id))
+            except GarminUnavailable:
+                continue
+        if len(matching) > 1:
+            raise GarminUnavailable("Hay varios workouts iguales; la reconciliación requiere revisión manual")
+        if not matching:
+            return None
+        result = {"status": "success", "workout_id": matching[0]}
+        self._created_by_key[idempotency_key] = result
+        return result
+
+    async def create_workout(self, dto: dict[str, Any], idempotency_key: str) -> dict[str, Any]:
+        known = await self.find_created_workout(dto, idempotency_key)
+        if known is not None:
+            return known
+        try:
+            payload = await self._publication_json("upload_workout", {"workout_data": dto})
+        except GarminUnavailable as exc:
+            raise TimeoutError("El resultado de la creación no se pudo verificar") from exc
+        external_id = payload.get("workout_id") if payload.get("status") == "success" else None
+        if not external_id:
+            return {"status": "failed"}
+        external_id = str(external_id)
+        try:
+            verified = await self._workout_matches(external_id, dto)
+        except GarminUnavailable as exc:
+            raise TimeoutError("Workout creado pero su estructura no pudo verificarse") from exc
+        if not verified:
+            raise TimeoutError("Workout creado pero difiere del DTO confirmado")
+        result = {"status": "success", "workout_id": external_id}
+        self._created_by_key[idempotency_key] = result
+        return result
+
+    async def find_scheduled_workout(
+        self, external_workout_id: str, calendar_date: date, idempotency_key: str
+    ) -> dict[str, Any] | None:
+        known = self._scheduled_by_key.get(idempotency_key)
+        if known is not None:
+            return known
+        day = calendar_date.isoformat()
+        text = await self._publication_text(
+            "get_scheduled_workouts", {"start_date": day, "end_date": day}
+        )
+        if text.startswith("No workouts scheduled between "):
+            return None
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Agenda de workouts no estructurada") from exc
+        if not isinstance(payload, dict):
+            raise GarminUnavailable("Agenda de workouts inválida")
+        rows = payload.get("scheduled_workouts", [])
+        if not isinstance(rows, list):
+            raise GarminUnavailable("Agenda de workouts inválida")
+        matches = [row for row in rows if isinstance(row, dict)
+                   and str(row.get("workout_id")) == str(external_workout_id)
+                   and row.get("date") == day]
+        if len(matches) > 1:
+            raise GarminUnavailable("Hay varias entradas iguales en la agenda")
+        if not matches or not matches[0].get("scheduled_workout_id"):
+            return None
+        result = {"status": "success", "scheduled_workout_id": str(matches[0]["scheduled_workout_id"])}
+        self._scheduled_by_key[idempotency_key] = result
+        return result
+
+    async def schedule_workout(
+        self, external_workout_id: str, calendar_date: date, idempotency_key: str
+    ) -> dict[str, Any]:
+        known = await self.find_scheduled_workout(external_workout_id, calendar_date, idempotency_key)
+        if known is not None:
+            return known
+        payload = await self._publication_json("schedule_workout", {
+            "workout_id": int(external_workout_id), "calendar_date": calendar_date.isoformat(),
+        })
+        if payload.get("status") != "success":
+            return {"status": "failed"}
+        try:
+            verified = await self.find_scheduled_workout(external_workout_id, calendar_date, idempotency_key)
+        except GarminUnavailable as exc:
+            raise TimeoutError("Garmin aceptó la agenda, pero no se pudo consultar") from exc
+        if verified is None:
+            raise TimeoutError("Garmin aceptó la agenda, pero todavía no se pudo verificar")
+        return verified
+
+    async def send_workout_to_device(
+        self, external_workout_id: str, device_id: str, idempotency_key: str
+    ) -> dict[str, Any]:
+        raise GarminUnavailable("El envío directo al reloj no admite reconciliación segura en el SHA fijado")
+
+    async def find_device_request(self, idempotency_key: str) -> dict[str, Any] | None:
+        return None

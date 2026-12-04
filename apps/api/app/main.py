@@ -19,7 +19,7 @@ from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
 from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields, empty_power_result, mapping_hash
 from .garmin.gateway import GarminGateway, GarminUnavailable, WorkoutPublicationGateway
-from .garmin.mcp_client import LocalMcpGarminGateway
+from .garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublicationGateway
 from .overview import activity_overview
 from .planning_api import create_planning_router
 from .publication_api import create_publication_router
@@ -60,18 +60,22 @@ def create_app(
     internal_token = os.getenv("INTERNAL_API_TOKEN", "")
     if environment == "cloud" and len(internal_token) < 32:
         raise ValueError("INTERNAL_API_TOKEN must contain at least 32 characters in cloud mode")
+    workout_writes_enabled = os.getenv("GARMIN_WORKOUT_WRITES_ENABLED", "false").lower() in {"1", "true", "yes"}
+    if workout_writes_enabled and (mode != "real" or environment != "local"):
+        raise ValueError("GARMIN_WORKOUT_WRITES_ENABLED requiere GARMIN_MODE=real y APP_ENV=local")
     if gateway is None:
         gateway = (
             DemoGarminGateway() if mode == "demo" else LocalMcpGarminGateway()
         )
     if publication_gateway is None:
-        publication_gateway = DemoGarminGateway()
+        publication_gateway = LocalMcpWorkoutPublicationGateway() if workout_writes_enabled else DemoGarminGateway()
     sessions = sessions or make_session_factory()
     account_id = "demo" if mode == "demo" else "primary"
     sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
     recovery_sync = RecoverySyncService(sessions, gateway, account_id)
     tasks: set[asyncio.Task] = set()
     mcp_start_task: asyncio.Task | None = None
+    publication_mcp_start_task: asyncio.Task | None = None
     detail_sync_lock = asyncio.Lock()
     splits_sync_lock = asyncio.Lock()
     power_sync_lock = asyncio.Lock()
@@ -136,7 +140,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        nonlocal mcp_start_task
+        nonlocal mcp_start_task, publication_mcp_start_task
         if isinstance(gateway, LocalMcpGarminGateway):
             async def connect_garmin() -> None:
                 try:
@@ -145,6 +149,16 @@ def create_app(
                     pass  # Cached data remains readable; /api/connection explains the state.
 
             mcp_start_task = asyncio.create_task(connect_garmin(), name="garmin-mcp-startup")
+        if isinstance(publication_gateway, LocalMcpWorkoutPublicationGateway):
+            async def connect_publication_gateway() -> None:
+                try:
+                    await publication_gateway.start()
+                except GarminUnavailable:
+                    pass  # Publishing routes report an unavailable gateway without claiming success.
+
+            publication_mcp_start_task = asyncio.create_task(
+                connect_publication_gateway(), name="garmin-workout-mcp-startup"
+            )
         for job_id in sync.recover_interrupted():
             launch(job_id)
         for job_id in recovery_sync.recover_interrupted():
@@ -154,15 +168,20 @@ def create_app(
             task.cancel()
         if mcp_start_task is not None:
             mcp_start_task.cancel()
-        if tasks or mcp_start_task is not None:
-            await asyncio.gather(*tasks, *([mcp_start_task] if mcp_start_task else []), return_exceptions=True)
+        if publication_mcp_start_task is not None:
+            publication_mcp_start_task.cancel()
+        startup_tasks = [task for task in (mcp_start_task, publication_mcp_start_task) if task]
+        if tasks or startup_tasks:
+            await asyncio.gather(*tasks, *startup_tasks, return_exceptions=True)
         if isinstance(gateway, LocalMcpGarminGateway):
             await gateway.close()
+        if isinstance(publication_gateway, LocalMcpWorkoutPublicationGateway):
+            await publication_gateway.close()
 
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
     app.include_router(create_planning_router(sessions, account_id, sync.zone))
     app.include_router(create_workout_router(sessions, account_id))
-    # Synthetic publication is isolated from the live Garmin gateway in every mode.
+    # Publication remains synthetic unless its separate opt-in configuration is valid.
     app.state.synthetic_publication_gateway = publication_gateway
     app.include_router(create_publication_router(sessions, account_id, publication_gateway, True))
 

@@ -241,7 +241,7 @@ export async function deleteWorkout(formData: FormData) {
   }
 }
 
-export async function simulateWorkoutPublication(formData: FormData) {
+export async function publishWorkout(formData: FormData) {
   const id = String(formData.get("workout_id") ?? "");
   const revision = Number(formData.get("revision"));
   const calendarDate = String(formData.get("calendar_date") ?? "") || null;
@@ -262,7 +262,7 @@ export async function simulateWorkoutPublication(formData: FormData) {
   }
 }
 
-export async function retrySimulatedPublication(formData: FormData) {
+export async function retryWorkoutPublication(formData: FormData) {
   const id = String(formData.get("workout_id") ?? "");
   const operationId = String(formData.get("operation_id") ?? "");
   try {

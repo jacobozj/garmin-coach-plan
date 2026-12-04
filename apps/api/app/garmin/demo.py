@@ -16,6 +16,9 @@ SYNTHETIC_CONNECT_IQ_APP_ID = "00000000000000000000000000000001"
 
 
 class DemoGarminGateway:
+    external_effect = False
+    supports_device_delivery = True
+
     def __init__(self):
         self.simulated_workouts: dict[str, dict] = {}
         self.simulated_schedules: dict[str, dict] = {}
@@ -36,7 +39,7 @@ class DemoGarminGateway:
             }
         return dict(self.simulated_workouts[idempotency_key])
 
-    async def find_created_workout(self, idempotency_key: str) -> dict | None:
+    async def find_created_workout(self, dto: dict, idempotency_key: str) -> dict | None:
         result = self.simulated_workouts.get(idempotency_key)
         return dict(result) if result else None
 
@@ -50,7 +53,8 @@ class DemoGarminGateway:
             }
         return dict(self.simulated_schedules[idempotency_key])
 
-    async def find_scheduled_workout(self, idempotency_key: str) -> dict | None:
+    async def find_scheduled_workout(self, external_workout_id: str, calendar_date: date,
+                                     idempotency_key: str) -> dict | None:
         result = self.simulated_schedules.get(idempotency_key)
         return dict(result) if result else None
 

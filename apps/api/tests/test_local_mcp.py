@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from apps.api.app.garmin import mcp_client
-from apps.api.app.garmin.mcp_client import LocalMcpGarminGateway
+from apps.api.app.garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublicationGateway
 
 
 def test_local_mcp_lists_read_tools_without_garmin_login(tmp_path):
@@ -19,6 +19,24 @@ def test_local_mcp_lists_read_tools_without_garmin_login(tmp_path):
             assert capabilities["get_activity_power_fit"] == "read"
             assert "upload_workout" not in names
             assert gateway.connection_status() == {"mcp_ready": True, "garmin_tokens_present": False}
+        finally:
+            await gateway.close()
+
+    asyncio.run(check())
+
+
+def test_publication_mcp_allowlist_excludes_device_push(tmp_path):
+    async def check():
+        gateway = LocalMcpWorkoutPublicationGateway(tmp_path / "empty-publication-tokens")
+        await gateway.start()
+        try:
+            names = {tool.name for tool in await gateway.capabilities()}
+            assert names == {
+                "get_workouts", "get_workout_by_id", "get_scheduled_workouts",
+                "upload_workout", "schedule_workout",
+            }
+            assert gateway.external_effect is True
+            assert gateway.supports_device_delivery is False
         finally:
             await gateway.close()
 
