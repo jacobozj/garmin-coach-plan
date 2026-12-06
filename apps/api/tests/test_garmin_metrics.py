@@ -85,9 +85,12 @@ def test_metrics_api_requires_explicit_sync_and_reports_coverage(tmp_path, monke
     day = date.today().isoformat()
     before = client.get(f"/api/garmin-metrics?start_date={day}&end_date={day}").json()
     assert before["days_with_data"] == 0 and before["eligible_days"] == 1
+    assert before["estimates"]["recovery"]["status"] == "insufficient_data"
+    assert before["estimates"]["load"]["status"] == "needs_max_heart_rate"
     started = client.post(f"/api/garmin-metrics/sync?start_date={day}&end_date={day}")
     assert started.status_code == 202
     after = client.get(f"/api/garmin-metrics?start_date={day}&end_date={day}").json()
     assert after["eligible_days"] == 1
     assert "latest_sync" in after
     assert after["days_with_data"] == 1
+    assert after["estimates"]["recovery"]["source"] == "local_estimate"

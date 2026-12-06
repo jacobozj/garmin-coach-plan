@@ -9,6 +9,8 @@ test("dashboard can explicitly sync and display synthetic Garmin health metrics"
   await panel.getByRole("button", { name: /Sincronizar métricas/ }).click();
   await expect(panel.getByRole("status")).toContainText("Sincronización completada", { timeout: 15_000 });
   await expect(panel.getByRole("heading", { name: "Actividad y salud diaria" })).toBeVisible();
+  await expect(panel.getByRole("heading", { name: "Estimaciones locales" })).toBeVisible();
+  await expect(panel.getByText("Falta configurar FC máxima")).toBeVisible();
   await expect(panel.getByText("dato sintético").first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

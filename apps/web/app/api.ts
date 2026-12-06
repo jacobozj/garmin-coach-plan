@@ -66,6 +66,26 @@ export type GarminMetricSnapshotPayload = {
   source: "synthetic_fixture" | "garmin";
 };
 export type GarminMetricDay = { date: string; metrics: GarminMetricSnapshotPayload | null; updated_at: string | null };
+export type TrainingEstimateComponent = {
+  label: string; score: number | null; current: number; baseline: number | null;
+  samples: number; reason: string | null;
+};
+export type TrainingEstimates = {
+  recovery: {
+    score: number | null; unit: string; status: "estimated" | "insufficient_data";
+    as_of: string; available_signals: number; total_signals: number;
+    components: Record<string, TrainingEstimateComponent>; baseline_days: number;
+    method: string; source: "local_estimate";
+  };
+  load: {
+    status: "estimated" | "insufficient_data" | "needs_max_heart_rate"; as_of: string;
+    window_days?: number; weighted_points?: number | null; zone_minutes?: Record<string, number>;
+    zones?: { zone: number; range_percent_max_hr: string; weight: number; minutes: number }[];
+    eligible_activities?: number; activities_with_estimate?: number;
+    activities_using_hr_series?: number; activities_using_average_hr?: number;
+    method?: string; source: "local_estimate"; reason?: string | null;
+  };
+};
 export type GarminMetricsPage = {
   mode: "synthetic" | "garmin";
   start_date: string;
@@ -76,6 +96,7 @@ export type GarminMetricsPage = {
   coverage: Record<string, Record<string, { sample_count: number; eligible_days: number; coverage_percent: number }>>;
   days: GarminMetricDay[];
   latest_sync: GarminMetricsSyncJob | null;
+  estimates: TrainingEstimates;
 };
 export type GarminMetricsSyncJob = {
   id: string; status: "queued" | "running" | "succeeded" | "partial" | "needs_auth";

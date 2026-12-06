@@ -5,10 +5,11 @@ from typing import Callable
 
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, load_only, sessionmaker
 
 from .garmin_metrics_sync import GarminMetricsSyncService, MAX_METRIC_RANGE_DAYS, metric_coverage, metrics_job_dict
-from .persistence.models import GarminMetricSnapshot, GarminMetricsSyncJob
+from .persistence.models import Activity, AthleteProfile, DailyMetric, GarminMetricSnapshot, GarminMetricsSyncJob
+from .training_estimates import build_training_estimates
 
 
 def create_garmin_metrics_router(sessions: sessionmaker[Session], account_id: str,
@@ -59,6 +60,31 @@ def create_garmin_metrics_router(sessions: sessionmaker[Session], account_id: st
                 GarminMetricsSyncJob.account_id == account_id,
             ).order_by(GarminMetricsSyncJob.updated_at.desc()).limit(1))
             job = metrics_job_dict(latest_job) if latest_job else None
+            baseline_start = end_date - timedelta(days=28)
+            baseline_rows = db.scalars(select(GarminMetricSnapshot).where(
+                GarminMetricSnapshot.account_id == account_id,
+                GarminMetricSnapshot.local_date >= baseline_start,
+                GarminMetricSnapshot.local_date <= end_date,
+            )).all()
+            wellness_rows = db.scalars(select(DailyMetric).where(
+                DailyMetric.account_id == account_id,
+                DailyMetric.metric_type.in_(("sleep_score", "resting_heart_rate_bpm")),
+                DailyMetric.local_date >= baseline_start,
+                DailyMetric.local_date <= end_date,
+            )).all()
+            activities = db.scalars(select(Activity).where(
+                Activity.account_id == account_id,
+                Activity.local_date >= end_date - timedelta(days=6),
+                Activity.local_date <= end_date,
+            ).options(load_only(
+                Activity.id, Activity.local_date, Activity.duration_s,
+                Activity.source_json, Activity.detail_json, Activity.series_json,
+            ))).all()
+            athlete = db.get(AthleteProfile, account_id)
+            estimates = build_training_estimates(
+                end_date, baseline_rows, wellness_rows, activities,
+                athlete.profile_json if athlete else None, zone,
+            )
             groups = ("daily", "readiness", "training", "load_balance", "hrv")
             populated = [day for day in days if day["metrics"] and any(
                 day["metrics"].get(group) for group in groups
@@ -68,6 +94,7 @@ def create_garmin_metrics_router(sessions: sessionmaker[Session], account_id: st
                 "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
                 "timezone": zone.key, "days_with_data": len(populated), "eligible_days": days_requested,
                 "coverage": metric_coverage(days), "days": days, "latest_sync": job,
+                "estimates": estimates,
             }
 
     @router.get("/recent")
