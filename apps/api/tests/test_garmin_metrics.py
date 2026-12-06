@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select
 from fastapi.testclient import TestClient
@@ -82,7 +83,7 @@ def test_metrics_api_requires_explicit_sync_and_reports_coverage(tmp_path, monke
     monkeypatch.setenv("GARMIN_MODE", "demo")
     sessions = sessions_for(tmp_path)
     client = TestClient(create_app(DemoGarminGateway(), sessions))
-    day = date.today().isoformat()
+    day = datetime.now(ZoneInfo("America/Bogota")).date().isoformat()
     before = client.get(f"/api/garmin-metrics?start_date={day}&end_date={day}").json()
     assert before["days_with_data"] == 0 and before["eligible_days"] == 1
     assert before["estimates"]["recovery"]["status"] == "insufficient_data"
