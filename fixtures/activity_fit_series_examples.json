@@ -1,0 +1,25 @@
+{
+  "synthetic": true,
+  "cases": {
+    "demo-101": [
+      {"timestamp":"2026-11-25T12:00:00Z","heart_rate":118,"cadence":82,"speed":5.2,"altitude":1200,"distance":0,"power":180,"position_lat":4.67,"position_long":-74.1},
+      {"timestamp":"2026-11-25T12:00:01Z","heart_rate":124,"cadence":86,"speed":6.1,"altitude":1201,"distance":5.2,"power":210,"position_lat":4.6701,"position_long":-74.1001},
+      {"timestamp":"2026-11-25T12:00:02Z","heart_rate":null,"cadence":null,"speed":null,"altitude":null,"distance":null,"power":0}
+    ],
+    "demo-102": [
+      {"timestamp":"2026-11-23T11:30:00Z","heart_rate":132,"cadence":78,"speed":2.7,"altitude":1100,"distance":0,"power":null},
+      {"timestamp":"2026-11-23T11:30:01Z","heart_rate":141,"cadence":81,"speed":3.1,"altitude":1102,"distance":3.1,"power":null}
+    ],
+    "demo-103": [
+      {"timestamp":"2026-11-21T23:00:00Z","heart_rate":96,"cadence":null,"speed":null,"altitude":null,"distance":null,"power":null},
+      {"timestamp":"2026-11-21T23:00:02Z","heart_rate":112,"cadence":null,"speed":null,"altitude":null,"distance":null,"power":null}
+    ],
+    "demo-104": [
+      {"timestamp":"2026-11-20T13:15:00Z","heart_rate":125,"cadence":70,"speed":4.0,"altitude":1250,"distance":0,"power":120},
+      {"timestamp":"2026-11-20T13:15:01Z","heart_rate":139,"cadence":74,"speed":5.4,"altitude":1253,"distance":5.4,"power":160}
+    ],
+    "demo-105": [
+      {"timestamp":"2026-11-19T00:00:00Z","heart_rate":null,"cadence":null,"speed":null,"altitude":null,"distance":null,"power":null}
+    ]
+  }
+}

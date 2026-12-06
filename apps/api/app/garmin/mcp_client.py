@@ -23,7 +23,7 @@ from .activity_power import MAX_PAGE_CHARS
 logger = logging.getLogger(__name__)
 
 
-READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_activity_fit_messages,get_activity_power_fit,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary"
+READ_ALLOWLIST = "get_activities,get_activity,get_activity_splits,get_activity_fit_messages,get_activity_power_fit,get_activity_series_fit,get_full_name,get_user_profile,get_unit_system,get_heart_rate_zones,get_sleep_summary,get_stats,get_training_readiness,get_training_status,get_training_load_balance,get_hrv_trend,get_training_load_trend,get_vo2max_trend"
 PUBLICATION_ALLOWLIST = "get_workouts,get_workout_by_id,get_scheduled_workouts,upload_workout,schedule_workout"
 MCP_OPERATION_LABELS = frozenset({
     "initialize", "tools_list", "activities", "activity_detail", "activity_splits", "activity_fit",
@@ -35,7 +35,15 @@ MCP_TOOL_LABELS = {
     "get_activity_splits": "activity_splits",
     "get_activity_fit_messages": "activity_fit",
     "get_activity_power_fit": "activity_fit",
+    "get_activity_series_fit": "activity_fit",
     "get_sleep_summary": "recovery_summary",
+    "get_stats": "daily_metrics",
+    "get_training_readiness": "daily_metrics",
+    "get_training_status": "daily_metrics",
+    "get_training_load_balance": "daily_metrics",
+    "get_hrv_trend": "daily_metrics",
+    "get_training_load_trend": "daily_metrics",
+    "get_vo2max_trend": "daily_metrics",
     "get_full_name": "profile",
     "get_user_profile": "profile",
     "get_unit_system": "profile",
@@ -254,6 +262,86 @@ class LocalMcpGarminGateway:
             raise GarminUnavailable("Respuesta de sueño inválida")
         return payload
 
+    async def _read_json_tool(self, name: str, arguments: dict[str, Any],
+                              no_data_prefixes: tuple[str, ...]) -> Any:
+        """Decode one fixed, allowlisted read. This helper is never exposed as an API."""
+        result = await self._request("call_tool", name, arguments)
+        blocks = [block.text for block in result.content if block.type == "text"]
+        text = " ".join(blocks).strip()
+        if result.isError:
+            raise _read_error(text)
+        if len(blocks) != 1:
+            raise GarminUnavailable("Respuesta de métricas Garmin inesperada")
+        if any(text.startswith(prefix) for prefix in no_data_prefixes):
+            return None
+        if text.startswith("Error "):
+            raise _read_error(text)
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Respuesta de métricas Garmin no estructurada") from exc
+
+    async def get_daily_metrics(self, day: date) -> dict[str, Any] | None:
+        requested = day.isoformat()
+        payload = await self._read_json_tool(
+            "get_stats", {"date": requested}, (f"No stats found for {requested}",),
+        )
+        if payload is not None and not isinstance(payload, dict):
+            raise GarminUnavailable("Resumen diario Garmin inválido")
+        return payload
+
+    async def get_training_readiness(self, day: date) -> list[dict[str, Any]] | None:
+        requested = day.isoformat()
+        payload = await self._read_json_tool(
+            "get_training_readiness", {"date": requested},
+            (f"No training readiness data found for {requested}",),
+        )
+        if payload is None:
+            return None
+        if not isinstance(payload, list) or any(not isinstance(item, dict) for item in payload):
+            raise GarminUnavailable("Respuesta de preparación Garmin inválida")
+        return payload
+
+    async def get_training_status(self, day: date) -> dict[str, Any] | None:
+        requested = day.isoformat()
+        payload = await self._read_json_tool(
+            "get_training_status", {"date": requested},
+            (f"No training status data found for {requested}.",),
+        )
+        if payload is not None and not isinstance(payload, dict):
+            raise GarminUnavailable("Estado de entrenamiento Garmin inválido")
+        return payload
+
+    async def get_training_load_balance(self, day: date) -> dict[str, Any] | None:
+        requested = day.isoformat()
+        payload = await self._read_json_tool(
+            "get_training_load_balance", {"date": requested},
+            (f"No training load balance data found for {requested}.",),
+        )
+        if payload is not None and not isinstance(payload, dict):
+            raise GarminUnavailable("Balance de carga Garmin inválido")
+        return payload
+
+    async def _get_trend(self, name: str, start_date: date, end_date: date,
+                         missing_prefix: str) -> dict[str, Any] | None:
+        payload = await self._read_json_tool(name, {
+            "start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+        }, (missing_prefix,))
+        if payload is not None and not isinstance(payload, dict):
+            raise GarminUnavailable("Tendencia Garmin inválida")
+        return payload
+
+    async def get_hrv_trend(self, start_date: date, end_date: date) -> dict[str, Any] | None:
+        return await self._get_trend("get_hrv_trend", start_date, end_date, "No HRV data found")
+
+    async def get_training_load_trend(self, start_date: date, end_date: date) -> dict[str, Any] | None:
+        return await self._get_trend("get_training_load_trend", start_date, end_date,
+                                     "No training load data found")
+
+    async def get_vo2max_trend(self, start_date: date, end_date: date) -> dict[str, Any] | None:
+        return await self._get_trend("get_vo2max_trend", start_date, end_date,
+                                     "No VO2 max data found")
+
     async def get_activity(self, activity_id: str) -> dict[str, Any] | None:
         # The pinned tool accepts an integer or its decimal string representation.
         if not activity_id.isdecimal():
@@ -325,6 +413,33 @@ class LocalMcpGarminGateway:
             raise _read_error(blocks[0])
         if blocks[0].startswith("fitparse library is not installed"):
             raise GarminUnavailable("El lector FIT no está instalado")
+        try:
+            payload = json.loads(blocks[0])
+        except json.JSONDecodeError as exc:
+            raise GarminUnavailable("Respuesta FIT no estructurada") from exc
+        if not isinstance(payload, dict) or "error" in payload:
+            raise GarminUnavailable("Garmin no pudo analizar el FIT")
+        if str(payload.get("activity_id")) != str(int(activity_id)):
+            raise GarminUnavailable("El FIT no corresponde a la actividad solicitada")
+        return payload
+
+    async def get_activity_fit_messages(self, activity_id: str, offset: int, limit: int) -> dict[str, Any] | None:
+        if not activity_id.isdecimal() or offset < 0 or not 1 <= limit <= 1000:
+            raise GarminUnavailable("Solicitud FIT inválida")
+        result = await self._request("call_tool", "get_activity_series_fit", {
+            "activity_id": activity_id,
+            "message_offset": offset,
+            "message_limit": limit,
+        })
+        blocks = [block.text for block in result.content if block.type == "text"]
+        if result.isError:
+            raise _read_error(" ".join(blocks))
+        if len(blocks) != 1 or len(blocks[0]) > MAX_PAGE_CHARS:
+            raise GarminUnavailable("Respuesta FIT fuera de límites")
+        if blocks[0] == f"No FIT data returned for activity {int(activity_id)}":
+            return None
+        if blocks[0].startswith("Error downloading FIT data for activity"):
+            raise _read_error(blocks[0])
         try:
             payload = json.loads(blocks[0])
         except json.JSONDecodeError as exc:

@@ -1,6 +1,6 @@
 # Ejercicios locales para fuerza y movilidad
 
-Los ejercicios son prescripciones manuales asociadas a una sesión planificada. No se guardan como actividad realizada ni como workout Garmin. `source` siempre es `manual`; las operaciones no llaman a MCP.
+Los ejercicios de esta API son prescripciones manuales asociadas a una sesión planificada. No se guardan como actividad realizada ni como workout Garmin. `source` siempre es `manual`; las operaciones no llaman a MCP. Las ejecuciones reales se registran por separado mediante `/executions` y `/api/executions`; véase [contrato de ejecuciones](executions-api.md). El resumen y los reportes agregan esos registros como fuente manual separada.
 
 ## Endpoints
 

@@ -1,7 +1,7 @@
 # Garmin Coach — Especificación de producto y plan de implementación para Codex
 
 **Fecha:** 30 de noviembre de 2026  
-**Estado:** v1.3 — prioridad de uso local con interfaz propia para Garmin MCP; despliegue pospuesto.  
+**Estado:** v1.4 — uso exclusivamente local por decisión vigente; acceso remoto y PWA móvil aplazados.
 **Objetivo:** construir una aplicación personal de análisis deportivo y coaching conectada a Garmin Connect, aprovechando el trabajo de Taxuspt/garmin_mcp como infraestructura externa, sin reimplementar ni modificar su núcleo.
 
 ## 1. Instrucciones al agente de Codex
@@ -52,7 +52,7 @@ Quiero una aplicación que funcione como mi entrenador personal y centro de inte
 | P0 | Integración estable Garmin MCP, autenticación, sincronización histórica incremental, base de datos, modo demo separado |
 | P0 | Dashboard multideportivo, actividades, detalle, filtros, gráficos y estados de datos |
 | P0 | Calendario y plan manual/plantillas para las cinco disciplinas, editor de entrenamientos, vista previa y envío confirmado a Garmin cuando sea compatible |
-| P0 | PWA mobile-first instalable, acceso privado y seguro desde el celular, interfaz moderna y minimalista |
+| P0 | Interfaz local responsive, moderna y minimalista; acceso remoto e instalación móvil quedan aplazados |
 | P1 | Análisis de tendencias, comparaciones de actividades, recuperación, carga y reportes |
 | P1 | Planificador basado en reglas/plantillas y recomendaciones deterministas con evidencia; sin adaptación automática obligatoria |
 | P1 | Importación de archivos de actividades completadas, si existe capacidad soportada y verificable |
@@ -391,12 +391,12 @@ Normas: no imputar datos deportivos críticos sin mostrarlo, no interpolar pausa
 
 ## 9. Planificador y coach: implementación segura
 
-Separar tres módulos. MVP: AnalyticsEngine y gestión manual/plantillas; PlanEngine avanzado en P1; CoachService y automatización adaptativa en P2.
+Separar tres módulos. El MVP incluye AnalyticsEngine y gestión manual con plantillas editables. Las sugerencias deterministas del PlanEngine son P1; las propuestas adaptativas semanales y CoachService son P2/post-MVP, descritas en fase 6. No bloquean el MVP local.
 1. **AnalyticsEngine:** cálculos y evidencia deterministas; no llama a modelo generativo.
 2. **PlanEngine:** plantillas y reglas configurables, plan versionado, evaluación de disponibilidad y validación de restricciones.
 3. **CoachService:** explica los datos y prepara propuestas; puede usar un proveedor LLM opcional mediante interfaz sustituible.
 
-Flujo del MVP: perfil y objetivo → selección de plantilla o creación manual → borrador de sesiones → validación de restricciones → revisión del usuario → plan aceptado → publicación opcional. En P1, añadir sugerencias por reglas; en P2, sumar revisión semanal automática configurable, con análisis de cumplimiento/recuperación, propuesta de cambios y aceptación explícita antes de modificar el plan o publicar a Garmin.
+Flujo del MVP: perfil y objetivo → selección de plantilla o creación manual → borrador de sesiones → validación local disponible → revisión del usuario → plan aceptado → publicación opcional. En P1, añadir sugerencias deterministas por reglas; en P2/fase 6, sumar revisión semanal configurable con análisis de cumplimiento/recuperación, propuesta de cambios y aceptación explícita antes de modificar el plan o publicar a Garmin.
 
 - Usar historial suficiente antes de personalizar carga; si faltan datos, pedir información o proponer un borrador conservador, nunca inventar un nivel.
 - Evitar progresiones agresivas o reglas universales basadas en un solo dato. Permitir descanso y modificaciones.
@@ -529,32 +529,34 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [x] Calendario semanal, plan manual multideportivo y vínculo entre sesiones planificadas y workouts locales.
 - [x] Plantillas reutilizables para las cinco disciplinas; crean copias locales que se pueden editar.
 - [x] Editor guiado de workouts: pasos, bloques repeat, duración, targets y metadatos de fuerza; campos nuevos quedan vacíos en vez de asumir métricas.
-- [x] Modelos y registro manual de ejercicios, series, repeticiones, descansos y movilidad.
+- [x] CRUD local de ejercicios prescritos para fuerza y movilidad dentro de sesiones planificadas (tabla `planned_exercises`); no representa ejecución.
+- [x] Registro local CRUD de ejercicios/series realmente ejecutados para fuerza y movilidad, separado de la prescripción y de actividades Garmin (`/executions`, `/api/executions`, migración `0018`); no produce efectos externos.
 - [x] Mapper/preview Garmin auditado, validación local y registro durable de operaciones simuladas.
 - [x] Simulación de publicación, agenda y solicitud a dispositivo con confirmación y reconciliación local; los IDs son sintéticos y no hay escritura Garmin real.
 - [x] Adaptador de escritura Garmin real con verificación externa; prueba manual autorizada confirmó creación, reconciliación tras redondeo numérico y aparición en calendario.
 - [x] Importación de actividad: soporte no disponible en el SHA fijado; estado y limitación documentados, sin éxito simulado.
-**Salida:** el usuario crea una sesión, revisa y confirma; se muestra ID externo y estado real sin duplicación ante retries.
+**Salida:** el usuario crea una sesión, registra por separado su ejecución real, revisa y confirma publicaciones; se muestra ID externo y estado real sin duplicación ante retries. La ejecución puede vincularse explícitamente a una sesión completada o actividad existente, pero no deriva de la prescripción.
 
 ### Fase 4 — Análisis avanzado y reportes
 - [x] Motor de agregación de intervalos y métricas con tests.
 - [x] Comparación avanzada, curva de potencia y análisis de FIT bajo demanda cuando haya datos.
-- [x] Métricas específicas de running, fuerza y adherencia a estiramientos, sin mezclar unidades o fuentes incompatibles.
+- [x] Métricas específicas de running y adherencia a estiramientos, sin mezclar unidades o fuentes incompatibles.
+- [x] Agregaciones de sesiones, series, tonelaje y duración desde ejecuciones manuales en resumen y reportes, con cobertura explícita y sin mezclarlas con actividades ni prescripciones.
 - [x] Reportes semanales/mensuales, exportación y snapshots.
 - [x] Descripción de metodología y cobertura por gráfico.
-**Salida:** reportes reproducibles y métricas trazables; sin potenciómetro, FTP o HRV, la UI sigue siendo útil.
+**Salida:** reportes reproducibles y métricas trazables para actividades, ejecuciones manuales, planes y recuperación. Sin potenciómetro, FTP o HRV, la UI sigue siendo útil.
 
-### Fase 5 — Hardening y lanzamiento de PWA privada
-- [ ] Autenticación de sesión para acceso remoto; se aplaza mientras la app siga limitada al equipo local.
+### Fase 5 — Hardening local; acceso remoto aplazado
+- [ ] Autenticación de sesión para acceso remoto; fuera del alcance mientras se continúe solo en local.
 - [x] Backup y restauración de SQLite a una ruta nueva, con validación de integridad y sin incluir tokens.
 - [x] Estado durable e idempotencia de publicaciones locales/simuladas.
 - [x] Bitácora local append-only de transiciones por componente e intento; no copia DTO ni IDs Garmin externos.
 - [x] CI con lint, types, unit/integration/E2E sin credenciales Garmin.
 - [x] Diagnósticos operativos agregados para sync, recuperación y publicaciones; runbook de fallos locales.
 - [x] Estrategia de actualización upstream y prueba de rollback.
-- [ ] Evaluar acceso remoto privado e infraestructura; explícitamente aplazado, sin despliegues ni integraciones de hosting.
-- [ ] Validar HTTPS y acceso privado desde celular cuando se retome el trabajo remoto. La PWA local conserva shell y fallback offline sin datos privados.
-**Salida local actual:** app ejecutable localmente, CI, backup/restauración, diagnósticos agregados e historial local de publicaciones. El lanzamiento remoto y la fase 5 completa siguen pendientes de decisiones de autenticación/acceso remoto.
+- [ ] Evaluar acceso remoto privado e infraestructura; fuera del alcance actual, sin despliegues ni integraciones de hosting.
+- [ ] Validar HTTPS e instalación/acceso desde celular si se retoma el trabajo remoto. La PWA local conserva shell y fallback offline sin datos privados.
+**Salida local actual:** app ejecutable localmente, CI, backup/restauración, diagnósticos agregados e historial local de publicaciones. El trabajo activo sigue siendo local; autenticación remota, hosting, HTTPS y acceso móvil no bloquean ese alcance y quedan aplazados hasta nueva decisión.
 
 ### Fase 6 — Coach conversacional y adaptativo (post-MVP; no bloquea lanzamiento)
 - [ ] PlanEngine con restricciones configurables.
@@ -565,7 +567,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [ ] Test de respuestas sin datos, entradas no confiables y validación de propuestas.
 **Salida:** puedo obtener observaciones sustentadas, construir un plan revisable y aceptar cambios antes de enviarlos.
 
-**Orden de lanzamiento:** fases 0 → 1 → 2 → 3 → 4 → 5. Fase 6 únicamente después de disponer de un MVP funcional y validado; no exigir IA ni revisión adaptativa para lanzar.
+**Orden de entrega local:** fases 0 → 1 → 2 → 3 → 4 → hardening local de fase 5. Acceso remoto y PWA móvil quedan aplazados. Fase 6 únicamente después de validar el MVP; no exigir IA ni revisión adaptativa para el alcance local.
 
 ## 15. Pruebas y definición de terminado
 
@@ -581,19 +583,22 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 
 ### Criterios de aceptación globales
 
-- [ ] Core Taxuspt no ha sido modificado y la versión está fijada.
-- [ ] Reutilización efectiva de herramientas Garmin disponibles mediante adaptador.
-- [ ] Instalación documentada y modo sin Garmin para desarrollo.
-- [ ] Histórico recuperable con cobertura explícita, sync incremental idempotente y respaldo.
-- [ ] UI moderna, minimalista, mobile-first y responsive con navegación funcional, datos reales y diferenciación de datos ausentes.
-- [ ] PWA instalable en celular mediante acceso privado y HTTPS, con comportamiento offline explícito.
-- [ ] Historial, planificación y análisis de las cinco disciplinas; ejercicios de fuerza y estiramientos utilizables localmente aun cuando Garmin no permita enviarlos.
-- [ ] Workouts locales editables, validación, calendario, confirmación y resultado verificable de las operaciones soportadas.
-- [ ] Importación de actividades verificada o limitación documentada sin simular éxito.
-- [ ] Reportes usan datos trazables y no inventan valores; el coach conversacional y adaptativo se evalúa por separado en post-MVP.
-- [ ] Tests reproducibles y secretos fuera del repo.
-- [ ] No se requiere suscripción paga de hosting o LLM para el producto local básico.
-- [ ] No se integra un proveedor LLM ni se requiere revisión adaptativa automática para aceptar el MVP.
+- [x] Core Taxuspt no ha sido modificado y la versión está fijada.
+- [x] Reutilización de herramientas Garmin disponibles mediante adaptador; las lecturas y escrituras reales verificadas se limitan a las operaciones documentadas en `docs/upstream.md`.
+- [x] Instalación documentada y modo sin Garmin para desarrollo.
+- [x] Histórico recuperable con cobertura explícita, sync incremental idempotente y respaldo.
+- [x] UI local responsive con navegación funcional, demo claramente identificada, datos Garmin cacheados y diferenciación de datos ausentes.
+- [ ] PWA instalable en celular mediante acceso privado y HTTPS, con comportamiento offline explícito (aplazado mientras el alcance sea solo local).
+- [x] Historial y planificación de las cinco disciplinas; las prescripciones y ejecuciones manuales de fuerza/movilidad se guardan localmente aunque Garmin no permita enviarlas.
+- [x] Agregar las ejecuciones de fuerza/movilidad al análisis y reportes con unidades, cobertura y procedencia.
+- [x] Workouts locales editables, validación, calendario, confirmación y resultado verificable para las operaciones Garmin soportadas; el envío directo a dispositivo no está habilitado.
+- [x] La importación de actividades completadas no está soportada por el SHA fijado; la limitación está documentada y no se simula éxito.
+- [x] Reportes usan datos trazables y no inventan valores; el coach conversacional y adaptativo se evalúa por separado en post-MVP.
+- [x] Tests reproducibles y secretos fuera del repo.
+- [x] El producto local básico no requiere suscripción paga de hosting o LLM.
+- [x] No se integra un proveedor LLM ni se requiere revisión adaptativa automática para el MVP.
+
+**Estado del MVP local:** ya se pueden registrar y analizar ejecuciones manuales de fuerza/movilidad, además de los flujos base de conexión, sincronización, planes y publicación local/Garmin. Las métricas Garmin no disponibles y sus límites se detallan en `docs/upstream.md`. La instalación móvil por Internet, autenticación remota y HTTPS permanecen aplazados por decisión del usuario; no forman parte del MVP local actual.
 
 ## 16. Decisiones de producto confirmadas y pendientes
 

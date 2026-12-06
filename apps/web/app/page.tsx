@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { apiFetch, type ActivityPage, type AnalyticsSummary, type CacheStatus, type ConnectionStatus, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
+import { apiFetch, type ActivityPage, type AnalyticsSummary, type CacheStatus, type ConnectionStatus, type GarminMetricsPage, type GarminMetricsSyncJob, type RecoveryJob, type RecoveryPage, type SyncJob } from "./api";
 import { startHistorySync, startOlderRecoverySync, startSync } from "./actions";
 import { OverviewPanel } from "./overview-panel";
 import { RecoveryPanel } from "./recovery-panel";
+import { GarminMetricsPanel } from "./garmin-metrics-panel";
 import { Refresh } from "./refresh";
 import { sportName, sportNames } from "./sports";
 
@@ -24,7 +25,14 @@ function lastUpdated(instant: string | null, zone: string) {
   return new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: zone }).format(new Date(instant));
 }
 
-type SearchParams = { sync?: string; recovery?: string; recovery_backfill?: string; error?: string; offset?: string; search?: string; sport?: string; from_date?: string; to_date?: string };
+type SearchParams = { sync?: string; recovery?: string; metric_job?: string; recovery_backfill?: string; error?: string; offset?: string; search?: string; sport?: string; from_date?: string; to_date?: string };
+
+function localDateInZone(zone: string) {
+  const values = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
+    timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date()).map((part) => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
 
 export default async function Home({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
@@ -40,7 +48,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     query.set("offset", String(newOffset));
     return `/?${query.toString()}#history-title`;
   };
-  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, recoveryTrendResult, connectionResult, cacheStatusResult, overviewResult] = await Promise.allSettled([
+  const [pageResult, jobResult, recoveryResult, recentRecoveryResult, recoveryTrendResult, connectionResult, cacheStatusResult, overviewResult, metricJobResult, garminMetricsResult] = await Promise.allSettled([
     invalidRange ? Promise.resolve(null) : apiFetch<ActivityPage>(`/api/activities?${filters.toString()}`),
     params.sync ? apiFetch<SyncJob>(`/api/sync/${encodeURIComponent(params.sync)}`) : Promise.resolve(null),
     params.recovery ? apiFetch<RecoveryJob>(`/api/recovery/sync/${encodeURIComponent(params.recovery)}`) : Promise.resolve(null),
@@ -49,6 +57,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
     apiFetch<ConnectionStatus>("/api/connection"),
     apiFetch<CacheStatus>("/api/cache-status"),
     apiFetch<AnalyticsSummary>("/api/analytics/summary"),
+    params.metric_job ? apiFetch<GarminMetricsSyncJob>(`/api/garmin-metrics/sync/${encodeURIComponent(params.metric_job)}`) : Promise.resolve(null),
+    apiFetch<GarminMetricsPage>("/api/garmin-metrics/recent?days=14"),
   ]);
   const page = pageResult.status === "fulfilled" ? pageResult.value : null;
   const job = jobResult.status === "fulfilled" ? jobResult.value : null;
@@ -58,14 +68,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
   const connection = connectionResult.status === "fulfilled" ? connectionResult.value : null;
   const cacheStatus = cacheStatusResult.status === "fulfilled" ? cacheStatusResult.value : null;
   const overview = overviewResult.status === "fulfilled" ? overviewResult.value : null;
-  const active = job?.status === "queued" || job?.status === "running" || recoveryJob?.status === "queued" || recoveryJob?.status === "running";
+  const metricJob = metricJobResult.status === "fulfilled" ? metricJobResult.value : null;
+  const garminMetrics = garminMetricsResult.status === "fulfilled" ? garminMetricsResult.value : null;
+  const active = job?.status === "queued" || job?.status === "running" || recoveryJob?.status === "queued" || recoveryJob?.status === "running" || metricJob?.status === "queued" || metricJob?.status === "running";
+  const metricsEnd = localDateInZone(garminMetrics?.timezone ?? process.env.APP_TIMEZONE ?? "America/Bogota");
+  const metricsEndDate = new Date(`${metricsEnd}T12:00:00Z`);
+  metricsEndDate.setUTCDate(metricsEndDate.getUTCDate() - 13);
+  const metricsStart = `${metricsEndDate.getUTCFullYear()}-${String(metricsEndDate.getUTCMonth() + 1).padStart(2, "0")}-${String(metricsEndDate.getUTCDate()).padStart(2, "0")}`;
 
   return (
     <main className="shell" id="main-content">
       <header className="topbar">
         <div className="brand-mark" aria-hidden="true"><span /><span /><span /></div>
         <div className="brand-name">Garmin Coach</div>
-        <nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/workouts">Workouts</Link><Link href="/reports">Reportes</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Tu espacio de entrenamiento</span></nav>
+        <nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/workouts">Workouts</Link><Link href="/executions">Ejecuciones</Link><Link href="/reports">Reportes</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Tu espacio de entrenamiento</span></nav>
       </header>
 
       <section className="hero" aria-labelledby="page-title">
@@ -100,6 +116,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
       {params.error === "sync" ? <p className="notice error" role="alert">No se pudo iniciar la sincronización. Comprueba que la API esté disponible.</p> : null}
       {params.error === "history" ? <p className="notice error" role="alert">No se pudo iniciar la revisión histórica. Puede haber otra sincronización activa; comprueba el estado e inténtalo de nuevo.</p> : null}
       {params.error === "recovery-backfill" ? <p className="notice error" role="alert">No se pudo ampliar el historial de sueño. Completa primero la sincronización inicial y comprueba que haya actividades con fecha.</p> : null}
+      {params.error === "garmin-metrics" ? <p className="notice error" role="alert">No se pudo iniciar la sincronización de métricas Garmin. Comprueba las fechas y el estado de conexión local.</p> : null}
       {params.recovery_backfill === "complete" ? <p className="notice" role="status">La recuperación ya cubre hasta la fecha de la actividad más antigua guardada.</p> : null}
       {job ? <p className="notice" role="status">{job.full_history ? "Revisión histórica" : "Sincronización reciente"} de actividades: {job.status === "succeeded" ? "completada" : job.status === "needs_auth" ? "requiere conectar Garmin" : job.status === "partial" ? "interrumpida; puedes reintentar" : "en curso"}. {job.processed_count} actividades procesadas en {job.page_count} páginas. {job.oldest_date_reached ? `Fecha más antigua alcanzada: ${job.oldest_date_reached}.` : "Aún no hay una fecha de actividad disponible."}</p> : null}
       {job?.last_error ? <p className="notice error">{job.last_error}</p> : null}
@@ -109,6 +126,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
 
       <OverviewPanel data={overview} />
       <RecoveryPanel data={recentRecovery} trend={recoveryTrend} />
+      <GarminMetricsPanel data={garminMetrics} job={metricJob} startDate={metricsStart} endDate={metricsEnd} />
 
       <section className="history" aria-labelledby="history-title">
         <div className="section-heading"><div><p className="section-kicker">Registro</p><h2 id="history-title">Actividades recientes</h2></div><div className="section-heading-actions"><Link className="compare-entry" href="/activities/compare">Comparar actividades</Link><span>{page?.total ?? 0} en el historial</span></div></div>

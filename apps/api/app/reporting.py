@@ -16,11 +16,12 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .activity_analytics import compare_activities, power_duration_curve
-from .persistence.models import Activity, DailyMetric, RecoverySyncJob, ReportSnapshot, SyncJob
+from .persistence.models import (Activity, DailyMetric, GarminMetricSnapshot, GarminMetricsSyncJob,
+                                 RecoverySyncJob, ReportSnapshot, SyncJob)
 from .training_metrics import DISCIPLINE_SPORTS, training_metrics
 
 SCHEMA_VERSION = 1
-CALCULATION_VERSION = "f4.1"
+CALCULATION_VERSION = "f4.3"
 RECOVERY_LABELS = {
     "sleep_seconds": ("sleep_duration", "s", "mean_daily_value"),
     "sleep_score": ("sleep_score", "score", "mean_daily_value"),
@@ -28,6 +29,20 @@ RECOVERY_LABELS = {
 }
 POWER_SPORTS = {"road_biking", "mountain_biking"}
 POWER_CURVE_BASIS = "maximum_of_per_activity_time_weighted_max_average; no cross-activity averaging"
+GARMIN_ADDITIVE_FIELDS = {
+    "total_steps", "distance_meters", "total_calories", "active_calories", "bmr_calories",
+    "highly_active_seconds", "active_seconds", "sedentary_seconds",
+    "moderate_intensity_minutes", "vigorous_intensity_minutes", "floors_ascended", "floors_descended",
+}
+GARMIN_LATEST_FIELDS = {
+    "body_battery_current", "last_7_days_avg_resting_hr", "vo2_max", "cycling_vo2_max",
+    "training_status", "training_status_feedback", "training_balance_feedback", "fitness_trend",
+    "level", "feedback", "date", "score", "recovery_time_hours", "acute_load", "chronic_load",
+    "load_ratio", "acwr", "acwr_percent", "atl", "ctl", "tsb", "optimal_chronic_load_min",
+    "optimal_chronic_load_max", "monthly_load_aerobic_low", "monthly_load_aerobic_high",
+    "monthly_load_anaerobic", "load", "target_min", "target_max", "status",
+    "daily_step_goal", "intensity_minutes_goal",
+}
 
 
 def _overlapping_batches(rows: list[Activity]) -> list[list[Activity]]:
@@ -168,6 +183,63 @@ def _latest_watermark(db: Session, model: type, account_id: str) -> str | None:
     return value.astimezone(timezone.utc).isoformat()
 
 
+def aggregate_garmin_metric_snapshots(rows: list[GarminMetricSnapshot], eligible_days: int) -> list[dict[str, Any]]:
+    """Summarize cached Garmin daily snapshots without mixing their data domains."""
+    observations: dict[str, list[tuple[date, Any, str, str]]] = {}
+    for row in rows:
+        payload = row.payload_json or {}
+        for group in ("daily", "readiness", "training", "hrv"):
+            fields = payload.get(group)
+            if not isinstance(fields, dict):
+                continue
+            for name, field in fields.items():
+                if isinstance(field, dict) and "value" in field:
+                    observations.setdefault(f"{group}.{name}", []).append(
+                        (row.local_date, field["value"], str(field.get("unit", "")),
+                         str(field.get("source", row.source)))
+                    )
+        fields = payload.get("load_balance")
+        if isinstance(fields, dict):
+            for band, field in fields.items():
+                value = field.get("value") if isinstance(field, dict) else None
+                if not isinstance(value, dict):
+                    continue
+                for subname, subvalue in value.items():
+                    observations.setdefault(f"load_balance.{band}.{subname}", []).append(
+                        (row.local_date, subvalue, str(field.get("unit", "")),
+                         str(field.get("source", row.source)))
+                    )
+    metrics = []
+    for key, values in sorted(observations.items()):
+        present = [(day, value, unit, source) for day, value, unit, source in values if value is not None]
+        if not present:
+            continue
+        latest = max(present, key=lambda item: item[0])
+        numeric = [value for _day, value, _unit, _source in present
+                   if isinstance(value, (int, float)) and not isinstance(value, bool)]
+        field_name = key.rsplit(".", 1)[-1]
+        if field_name in GARMIN_ADDITIVE_FIELDS and len(numeric) == len(present):
+            value = round(sum(numeric), 2)
+            basis = "sum_of_recorded_local_daily_values"
+        elif field_name in GARMIN_LATEST_FIELDS or len(numeric) != len(present):
+            value = latest[1]
+            basis = "latest_non_missing_garmin_snapshot"
+        elif len(numeric) == len(present):
+            value = round(sum(numeric) / len(numeric), 2)
+            basis = "mean_of_recorded_local_daily_values"
+        else:
+            value = latest[1]
+            basis = "latest_non_missing_garmin_snapshot"
+        sources = sorted({source for _day, _value, _unit, source in present})
+        metrics.append({
+            "metric": key, "value": value, "unit": latest[2], "numerator": len(present),
+            "denominator": eligible_days,
+            "coverage": round(100 * len(present) / eligible_days, 1) if eligible_days else 0.0,
+            "source": "+".join(sources), "basis": basis,
+        })
+    return metrics
+
+
 def build_report(db: Session, account_id: str, period_type: str, start: date, end: date,
                  zone: ZoneInfo, activity_source: str = "garmin") -> dict[str, Any]:
     metrics = training_metrics(db, account_id, start, end, activity_source)
@@ -189,6 +261,11 @@ def build_report(db: Session, account_id: str, period_type: str, start: date, en
             "source": "+".join(sources) if sources else "not_collected",
             "basis": basis,
         })
+    garmin_metric_rows = db.scalars(select(GarminMetricSnapshot).where(
+        GarminMetricSnapshot.account_id == account_id,
+        GarminMetricSnapshot.local_date >= start, GarminMetricSnapshot.local_date <= end,
+    ).order_by(GarminMetricSnapshot.local_date)).all()
+    garmin_metrics = aggregate_garmin_metric_snapshots(garmin_metric_rows, days)
     activity_rows = db.scalars(select(Activity).where(
         Activity.account_id == account_id, Activity.local_date >= start,
         Activity.local_date <= end).order_by(Activity.local_date, Activity.external_id)).all()
@@ -196,6 +273,7 @@ def build_report(db: Session, account_id: str, period_type: str, start: date, en
     recovery_dates = [row for row in db.scalars(select(DailyMetric.local_date).where(
         DailyMetric.account_id == account_id, DailyMetric.local_date >= start,
         DailyMetric.local_date <= end)).all() if row is not None]
+    garmin_metric_dates = [row.local_date for row in garmin_metric_rows]
     now = datetime.now(timezone.utc)
     return {
         "schema_version": SCHEMA_VERSION,
@@ -207,10 +285,14 @@ def build_report(db: Session, account_id: str, period_type: str, start: date, en
                    "watermarks": {"activity_sync_completed_at": _latest_watermark(db, SyncJob, account_id),
                                   "activity_latest_local_date": max(activity_dates).isoformat() if activity_dates else None,
                                   "recovery_sync_completed_at": _latest_watermark(db, RecoverySyncJob, account_id),
-                                  "recovery_latest_local_date": max(recovery_dates).isoformat() if recovery_dates else None}},
+                                  "recovery_latest_local_date": max(recovery_dates).isoformat() if recovery_dates else None,
+                                  "garmin_metrics_sync_completed_at": _latest_watermark(db, GarminMetricsSyncJob, account_id),
+                                  "garmin_metrics_latest_local_date": max(garmin_metric_dates).isoformat() if garmin_metric_dates else None}},
         "sections": {
             "activities": metrics,
             "recovery": {"metrics": recovery, "eligible_days": days},
+            "garmin_metrics": {"metrics": garmin_metrics, "eligible_days": days,
+                               "days_with_data": len({row.local_date for row in garmin_metric_rows})},
             "comparison": aggregate_activity_comparison(activity_rows, activity_source),
             "power_duration": aggregate_power_curves(activity_rows, activity_source),
         },
@@ -242,6 +324,10 @@ def flatten_metrics(content: dict[str, Any]) -> list[dict[str, Any]]:
     for metric in content["sections"]["recovery"]["metrics"]:
         records.append({"period_type": period["type"], "period_start": period["from"], "period_end": period["to"],
                         "timezone": period["timezone"], "section": "recovery", "sport": "all",
+                        **metric})
+    for metric in content["sections"].get("garmin_metrics", {}).get("metrics", []):
+        records.append({"period_type": period["type"], "period_start": period["from"], "period_end": period["to"],
+                        "timezone": period["timezone"], "section": "garmin_metrics", "sport": "all",
                         **metric})
     for discipline, comparison in content["sections"]["comparison"]["disciplines"].items():
         for metric in comparison["metrics"]:

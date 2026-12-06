@@ -19,17 +19,21 @@ from .garmin.demo import DemoGarminGateway, SYNTHETIC_CONNECT_IQ_APP_ID
 from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
 from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields, empty_power_result, mapping_hash
+from .garmin.activity_series import ActivitySeriesCollector, PAGE_LIMIT as SERIES_PAGE_LIMIT, chart_samples as chart_series_samples
 from .garmin.gateway import GarminGateway, GarminUnavailable, WorkoutPublicationGateway
 from .garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublicationGateway
 from .overview import activity_overview
 from .planning_api import create_planning_router
+from .exercise_executions import create_exercise_execution_router
 from .publication_api import create_publication_router
 from .operations_diagnostics import create_operations_diagnostics_router
 from .reporting import create_reports_router
 from .training_metrics import training_metrics
 from .workout_api import create_workout_router
+from .garmin_metrics_api import create_garmin_metrics_router
+from .garmin_metrics_sync import GarminMetricsSyncService
 from .persistence.database import make_session_factory
-from .persistence.models import Activity, AthleteProfile, DailyMetric, RecoverySyncJob, SyncJob
+from .persistence.models import Activity, AthleteProfile, DailyMetric, ExerciseExecutionLog, RecoverySyncJob, SyncJob
 from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
 from .sync import SyncService, job_dict
 
@@ -77,12 +81,16 @@ def create_app(
     account_id = "demo" if mode == "demo" else "primary"
     sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
     recovery_sync = RecoverySyncService(sessions, gateway, account_id)
+    garmin_metrics_sync = GarminMetricsSyncService(
+        sessions, gateway, account_id, "synthetic" if mode == "demo" else "garmin",
+    )
     tasks: set[asyncio.Task] = set()
     mcp_start_task: asyncio.Task | None = None
     publication_mcp_start_task: asyncio.Task | None = None
     detail_sync_lock = asyncio.Lock()
     splits_sync_lock = asyncio.Lock()
     power_sync_lock = asyncio.Lock()
+    series_sync_lock = asyncio.Lock()
     power_fields = configured_fields(os.getenv("GARMIN_CONNECT_IQ_POWER_FIELDS"))
     if mode == "demo":
         power_fields += (PowerField("synthetic_ci_power", 42, "watts", "connect_iq",
@@ -121,6 +129,33 @@ def create_app(
                 ) if status in {"loaded", "empty"} else None,
             }
 
+    def activity_series_response(activity_id: str) -> dict:
+        with sessions() as db:
+            row = db.scalar(select(Activity).where(
+                Activity.account_id == account_id, Activity.external_id == activity_id,
+            ))
+            if row is None:
+                raise HTTPException(status_code=404, detail="Actividad no encontrada")
+            cached = row.series_json or {}
+            status = "unloaded" if row.series_loaded_at is None else cached.get("status", "empty")
+            metrics = None
+            if status in {"loaded", "empty"}:
+                metrics = {}
+                for key, metric in (cached.get("metrics") or {}).items():
+                    metrics[key] = {
+                        name: value for name, value in metric.items() if name != "samples"
+                    }
+                    metrics[key]["samples"] = chart_series_samples(metric.get("samples", [])) if status == "loaded" else []
+            return {
+                "mode": mode,
+                "activity_id": activity_id,
+                "status": status,
+                "loaded_at": utc_isoformat(row.series_loaded_at) if row.series_loaded_at else None,
+                "source": cached.get("source") if status in {"loaded", "empty"} else None,
+                "record_count": cached.get("record_count") if status in {"loaded", "empty"} else None,
+                "metrics": metrics,
+            }
+
     async def run_activity_job(job_id: str) -> None:
         if mcp_start_task is not None:
             await mcp_start_task
@@ -130,6 +165,11 @@ def create_app(
         if mcp_start_task is not None:
             await mcp_start_task
         await recovery_sync.run_job(job_id)
+
+    async def run_garmin_metrics_job(job_id: str) -> None:
+        if mcp_start_task is not None:
+            await mcp_start_task
+        await garmin_metrics_sync.run_job(job_id)
 
     def launch(job_id: str) -> None:
         if any(not task.done() and task.get_name() == job_id for task in tasks):
@@ -142,6 +182,13 @@ def create_app(
         if any(not task.done() and task.get_name() == job_id for task in tasks):
             return
         task = asyncio.create_task(run_recovery_job(job_id), name=job_id)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    def launch_garmin_metrics(job_id: str) -> None:
+        if any(not task.done() and task.get_name() == job_id for task in tasks):
+            return
+        task = asyncio.create_task(run_garmin_metrics_job(job_id), name=job_id)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
@@ -170,6 +217,8 @@ def create_app(
             launch(job_id)
         for job_id in recovery_sync.recover_interrupted():
             launch_recovery(job_id)
+        for job_id in garmin_metrics_sync.recover_interrupted():
+            launch_garmin_metrics(job_id)
         yield
         for task in tasks:
             task.cancel()
@@ -187,6 +236,7 @@ def create_app(
 
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
     app.include_router(create_planning_router(sessions, account_id, sync.zone))
+    app.include_router(create_exercise_execution_router(sessions, account_id))
     app.include_router(create_workout_router(sessions, account_id))
     # Publication remains synthetic unless its separate opt-in configuration is valid.
     app.state.synthetic_publication_gateway = publication_gateway
@@ -194,6 +244,9 @@ def create_app(
     app.include_router(create_operations_diagnostics_router(sessions, account_id, environment))
     app.include_router(create_reports_router(sessions, account_id, sync.zone,
                                              "synthetic" if mode == "demo" else "garmin"))
+    app.include_router(create_garmin_metrics_router(
+        sessions, account_id, sync.zone, garmin_metrics_sync, launch_garmin_metrics,
+    ))
 
     @app.middleware("http")
     async def require_internal_token(request: Request, call_next):
@@ -263,7 +316,10 @@ def create_app(
             demo_latest = db.scalar(select(func.max(Activity.local_date)).where(
                 Activity.account_id == account_id,
             )) if mode == "demo" else None
-            end_date = to_date or demo_latest or datetime.now(sync.zone).date()
+            execution_latest = db.scalar(select(func.max(ExerciseExecutionLog.local_date)).where(
+                ExerciseExecutionLog.account_id == account_id,
+            )) if mode == "demo" else None
+            end_date = to_date or max(filter(None, (demo_latest, execution_latest)), default=None) or datetime.now(sync.zone).date()
             start_date = from_date or end_date - timedelta(days=27)
             summary = training_metrics(
                 db, account_id, start_date, end_date,
@@ -389,6 +445,19 @@ def create_app(
                 {key: value for key, value in row.power_json.items() if key not in {"samples", "mapping_hash"}}
                 if power_status(row) in {"loaded", "empty"} and row.power_json is not None else None
             )
+            series_cache = row.series_json or {}
+            detail["series_status"] = "unloaded" if row.series_loaded_at is None else series_cache.get("status", "empty")
+            detail["series_loaded_at"] = utc_isoformat(row.series_loaded_at) if row.series_loaded_at else None
+            detail["series_summary"] = (
+                {
+                    "source": series_cache.get("source"),
+                    "record_count": series_cache.get("record_count"),
+                    "metrics": {
+                        key: {name: value for name, value in metric.items() if name != "samples"}
+                        for key, metric in (series_cache.get("metrics") or {}).items()
+                    },
+                } if row.series_loaded_at is not None else None
+            )
             return {"mode": mode, "activity": detail}
 
     @app.post("/api/activities/{activity_id}/detail-sync")
@@ -494,6 +563,49 @@ def create_app(
                     row.power_json = curated
                     row.power_loaded_at = datetime.now(timezone.utc)
         return power_response(activity_id)
+
+    @app.get("/api/activities/{activity_id}/series")
+    def activity_series(activity_id: str) -> dict:
+        return activity_series_response(activity_id)
+
+    @app.post("/api/activities/{activity_id}/series-sync")
+    async def sync_activity_series(activity_id: str) -> dict:
+        async with series_sync_lock:
+            with sessions() as db:
+                row = db.scalar(select(Activity).where(
+                    Activity.account_id == account_id, Activity.external_id == activity_id,
+                ))
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Actividad no encontrada")
+                if row.series_loaded_at is not None:
+                    return activity_series_response(activity_id)
+            if mcp_start_task is not None:
+                await mcp_start_task
+            try:
+                collector = ActivitySeriesCollector(activity_id)
+                offset = 0
+                while True:
+                    page = await gateway.get_activity_fit_messages(activity_id, offset, SERIES_PAGE_LIMIT)
+                    if page is None:
+                        curated = collector.result()
+                        break
+                    next_offset = collector.add_page(page)
+                    if next_offset is None:
+                        curated = collector.result()
+                        break
+                    offset = next_offset
+            except GarminUnavailable as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            with sessions.begin() as db:
+                row = db.scalar(select(Activity).where(
+                    Activity.account_id == account_id, Activity.external_id == activity_id,
+                ))
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Actividad no encontrada")
+                if row.series_loaded_at is None:
+                    row.series_json = curated
+                    row.series_loaded_at = datetime.now(timezone.utc)
+        return activity_series_response(activity_id)
 
     @app.post("/api/sync", status_code=202)
     async def start_sync() -> dict:

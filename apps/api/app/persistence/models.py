@@ -31,6 +31,8 @@ class Activity(Base):
     splits_loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     power_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     power_loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    series_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    series_loaded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
@@ -70,6 +72,35 @@ class RecoverySyncJob(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     account_id: Mapped[str] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(20))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    next_date: Mapped[date] = mapped_column(Date)
+    processed_days: Mapped[int] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GarminMetricSnapshot(Base):
+    """Curated local health/training metrics, separate from activities and sleep rows."""
+    __tablename__ = "garmin_metric_snapshots"
+    __table_args__ = (UniqueConstraint("account_id", "local_date", name="uq_garmin_metric_account_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    local_date: Mapped[date] = mapped_column(Date, index=True)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    source: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GarminMetricsSyncJob(Base):
+    """Resumable, bounded daily sync for the extra read-only Garmin metrics."""
+    __tablename__ = "garmin_metrics_sync_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(20), index=True)
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date] = mapped_column(Date)
     next_date: Mapped[date] = mapped_column(Date)
@@ -172,6 +203,26 @@ class PlannedExercise(Base):
     load_kg: Mapped[float | None] = mapped_column(Float)
     duration_seconds: Mapped[int | None] = mapped_column(Integer)
     rest_seconds: Mapped[int | None] = mapped_column(Integer)
+    source: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class ExerciseExecutionLog(Base):
+    """A user-entered record of performed strength or mobility work."""
+    __tablename__ = "exercise_execution_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    local_date: Mapped[date] = mapped_column(Date, index=True)
+    sport: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(120))
+    notes: Mapped[str | None] = mapped_column(Text)
+    exercises_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    planned_session_id: Mapped[str | None] = mapped_column(
+        ForeignKey("planned_sessions.id", ondelete="SET NULL"), index=True,
+    )
+    activity_external_id: Mapped[str | None] = mapped_column(String(128), index=True)
     source: Mapped[str] = mapped_column(String(20))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

@@ -42,6 +42,10 @@ export type AnalyticsSummary = {
     distance_meters: AnalyticsMetric;
     recorded_duration_pace_seconds_per_km?: AnalyticsMetric;
     executed_set_volume?: AnalyticsMetric;
+    execution_session_count?: AnalyticsMetric;
+    executed_set_count?: AnalyticsMetric;
+    execution_exercise_count?: AnalyticsMetric;
+    execution_duration_seconds?: AnalyticsMetric;
     plan_adherence?: {
       completed_sessions: number;
       eligible_sessions: number;
@@ -50,6 +54,54 @@ export type AnalyticsSummary = {
       source: string;
     };
   }>;
+};
+
+export type GarminMetricField = { value: number | string | Record<string, unknown>; unit: string; source: string; carried_forward?: boolean };
+export type GarminMetricSnapshotPayload = {
+  daily: Record<string, GarminMetricField>;
+  readiness: Record<string, GarminMetricField>;
+  training: Record<string, GarminMetricField>;
+  load_balance: Record<string, GarminMetricField>;
+  hrv: Record<string, GarminMetricField>;
+  source: "synthetic_fixture" | "garmin";
+};
+export type GarminMetricDay = { date: string; metrics: GarminMetricSnapshotPayload | null; updated_at: string | null };
+export type TrainingEstimateComponent = {
+  label: string; score: number | null; current: number; baseline: number | null;
+  samples: number; reason: string | null;
+};
+export type TrainingEstimates = {
+  recovery: {
+    score: number | null; unit: string; status: "estimated" | "insufficient_data";
+    as_of: string; available_signals: number; total_signals: number;
+    components: Record<string, TrainingEstimateComponent>; baseline_days: number;
+    method: string; source: "local_estimate";
+  };
+  load: {
+    status: "estimated" | "insufficient_data" | "needs_max_heart_rate"; as_of: string;
+    window_days?: number; weighted_points?: number | null; zone_minutes?: Record<string, number>;
+    zones?: { zone: number; range_percent_max_hr: string; weight: number; minutes: number }[];
+    eligible_activities?: number; activities_with_estimate?: number;
+    activities_using_hr_series?: number; activities_using_average_hr?: number;
+    method?: string; source: "local_estimate"; reason?: string | null;
+  };
+};
+export type GarminMetricsPage = {
+  mode: "synthetic" | "garmin";
+  start_date: string;
+  end_date: string;
+  timezone: string;
+  days_with_data: number;
+  eligible_days: number;
+  coverage: Record<string, Record<string, { sample_count: number; eligible_days: number; coverage_percent: number }>>;
+  days: GarminMetricDay[];
+  latest_sync: GarminMetricsSyncJob | null;
+  estimates: TrainingEstimates;
+};
+export type GarminMetricsSyncJob = {
+  id: string; status: "queued" | "running" | "succeeded" | "partial" | "needs_auth";
+  start_date: string; end_date: string; next_date: string; processed_days: number;
+  last_error: string | null; updated_at: string;
 };
 
 export type ActivityDetail = {
@@ -64,6 +116,9 @@ export type ActivityDetail = {
     power_status: "unsupported" | "unloaded" | "loaded" | "empty";
     power_loaded_at: string | null;
     power_summary: ActivityPowerSummary | null;
+    series_status: "unloaded" | "loaded" | "empty";
+    series_loaded_at: string | null;
+    series_summary: ActivitySeriesSummary | null;
     metrics: {
       moving_duration_seconds: number | null;
       avg_hr_bpm: number | null;
@@ -71,6 +126,32 @@ export type ActivityDetail = {
       calories: number | null;
     };
   };
+};
+
+export type ActivitySeriesSample = { timestamp: string; value: number };
+export type ActivitySeriesMetric = {
+  unit: string;
+  sample_count: number;
+  coverage_percent: number;
+  first_timestamp: string | null;
+  last_timestamp: string | null;
+  ambiguous_record_count: number;
+  duplicate_timestamp_count: number;
+  samples: ActivitySeriesSample[];
+};
+export type ActivitySeriesSummary = {
+  source: "garmin_original_fit" | null;
+  record_count: number | null;
+  metrics: Record<string, Omit<ActivitySeriesMetric, "samples">>;
+};
+export type ActivitySeries = {
+  mode: "demo" | "real";
+  activity_id: string;
+  status: "unloaded" | "loaded" | "empty";
+  loaded_at: string | null;
+  source: "garmin_original_fit" | null;
+  record_count: number | null;
+  metrics: Record<string, ActivitySeriesMetric> | null;
 };
 
 export type ActivityPowerSummary = {
@@ -240,6 +321,29 @@ export type TrainingPlan = {
 export type TrainingPlanPage = { timezone: string; plans: TrainingPlan[] };
 export type TrainingPlanResponse = { timezone: string; plan: TrainingPlan; sessions: PlannedSession[] };
 export type TrainingPlanCreated = { timezone: string; plan: TrainingPlan };
+
+export type ExecutionSet = { repetitions: number | null; load_kg: number | null; notes: string | null };
+export type ExecutionExercise = {
+  ordinal: number;
+  name: string;
+  body_region: string | null;
+  duration_seconds: number | null;
+  notes: string | null;
+  sets: ExecutionSet[];
+};
+export type ExerciseExecution = {
+  id: string;
+  local_date: string;
+  sport: "strength" | "mobility";
+  title: string;
+  notes: string | null;
+  planned_session_id: string | null;
+  activity_external_id: string | null;
+  source: "manual";
+  exercises: ExecutionExercise[];
+  created_at: string;
+  updated_at: string;
+};
 export type PlannedExercise = {
   id: string;
   session_id: string;

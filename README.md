@@ -1,6 +1,6 @@
 # Garmin Coach Plan
 
-Aplicación local para consultar Garmin Connect mediante [Taxuspt/garmin_mcp](https://github.com/Taxuspt/garmin_mcp) desde una interfaz propia. Usa Next.js para la web y FastAPI como cliente MCP por `stdio`. No requiere Docker. La interfaz inicial ofrece estado de conexión, sincronización manual y listado de actividades; el chat y el análisis avanzado vendrán después.
+Aplicación local para consultar Garmin Connect mediante [Taxuspt/garmin_mcp](https://github.com/Taxuspt/garmin_mcp) desde una interfaz propia. Usa Next.js para la web y FastAPI como cliente MCP por `stdio`. No requiere Docker. Incluye sincronización, análisis local, calendario, workouts, reportes y registros manuales; el coach conversacional queda para después del MVP.
 
 ## Iniciar la API de Python
 
@@ -19,6 +19,8 @@ El primer corte de planificación añade `GET /api/profile` y `PUT /api/profile`
 La vista `/plan` permite crear un plan local y organizar una semana con sesiones de ruta, MTB, running, fuerza, movilidad o descanso. Mover, posponer, completar o eliminar una sesión conserva revisiones locales; una actividad realizada solo se vincula mediante confirmación manual. La migración `0010`, el contrato y sus límites están en [docs/planning-calendar-api.md](docs/planning-calendar-api.md). Ninguna acción del calendario llama a Garmin MCP.
 
 La API también permite crear y editar workouts estructurados con pasos, bloques repetidos, unidades explícitas y revisión local. `/workouts` incluye plantillas para las cinco disciplinas y un editor visual de pasos; cada plantilla crea una copia editable. `GET /api/workouts/{id}/preview` calcula duración conocida y genera localmente un DTO Garmin para los casos auditados; incompatibilidades o bases ausentes bloquean el DTO. Las sesiones del plan pueden enlazarse con workouts de su misma disciplina. Por defecto, la publicación sigue en modo simulado. Las escrituras reales solo se habilitan localmente con `GARMIN_MODE=real` y `GARMIN_WORKOUT_WRITES_ENABLED=true`; la interfaz vuelve a mostrar el preview y requiere confirmación explícita. La agenda se verifica en Garmin Connect antes de registrar éxito. El envío directo al reloj está desactivado porque no tiene reconciliación segura. Ver [contrato y límites](docs/upstream.md) y [docs/workouts-api.md](docs/workouts-api.md).
+
+Las prescripciones de fuerza y movilidad permanecen asociadas al calendario; lo que realmente se hizo se registra aparte en `/executions`. La API `POST /api/executions` crea un registro manual local y `GET`, `PUT` y `DELETE /api/executions/{id}` lo consultan, corrigen o eliminan. Los vínculos a una sesión completada o actividad existente son explícitos y opcionales. Esto no llama a Garmin ni altera la rutina prescrita. La agregación de series, repeticiones y carga de estos registros en resumen/reportes está pendiente en issue #77. Contrato y migración: [docs/executions-api.md](docs/executions-api.md).
 
 ## Probar la interfaz en modo demo
 
@@ -68,7 +70,7 @@ El panorama de la portada resume las actividades guardadas de un período de 28 
    .\.venv\Scripts\python -m apps.api.app.serve
    ```
 
-4. Dejar `npm run dev` activo en la segunda terminal y abrir **http://localhost:3000**. La pantalla mostrará si detecta tokens y si el subproceso MCP inició. Pulsar «Sincronizar actividades» y consultar el estado; los datos reales se guardan en `data/garmin_real.db`, separados de la demo. La lista admite búsqueda por nombre, deporte, fechas y páginas; cada actividad abre un resumen desde la caché. En esa página, «Consultar detalle» lee `get_activity` bajo demanda y guarda solo campos escalares curados en SQLite para las siguientes visitas y reinicios; no incluye mapas, vueltas ni series. Ver [caché del detalle](docs/activity-detail-cache.md). Una sincronización posterior revisa al menos los 30 días anteriores a la actividad más reciente en caché y se detiene al llegar a una página anterior y completamente conocida. Si faltan fechas, recorre todo el historial disponible.
+4. Dejar `npm run dev` activo en la segunda terminal y abrir **http://localhost:3000**. La pantalla mostrará si detecta tokens y si el subproceso MCP inició. Pulsar «Sincronizar actividades» y consultar el estado; los datos reales se guardan en `data/garmin_real.db`, separados de la demo. La lista admite búsqueda por nombre, deporte, fechas y páginas; cada actividad abre un resumen desde la caché. En esa página, «Consultar detalle» lee `get_activity` bajo demanda y guarda solo campos escalares curados en SQLite. Las vueltas y las series FIT también se consultan bajo demanda; la vista de series presenta gráficas SVG de campos estándar solo cuando el FIT contiene muestras y no incluye coordenadas. Ver [caché del detalle](docs/activity-detail-cache.md), [contrato de series FIT](docs/activity-series-contract.md) y [caché de potencia FIT](docs/activity-power-cache.md). Una sincronización posterior revisa al menos los 30 días anteriores a la actividad más reciente en caché y se detiene al llegar a una página anterior y completamente conocida. Si faltan fechas, recorre todo el historial disponible.
 
 Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y reiniciar la API. El SDK solo registra herramientas de lectura en esta etapa. No se envían workouts ni se modifican datos de Garmin.
 
@@ -88,7 +90,7 @@ npm run test:e2e
 npm run test:e2e:pwa
 ```
 
-El recorrido completo sincroniza y filtra las cinco disciplinas, abre detalle y vueltas, comprueba estados sin datos/error, teclado y layouts de 375 px y escritorio. `test:e2e:pwa` permite ejecutar únicamente las comprobaciones de instalación y offline.
+El recorrido completo sincroniza y filtra las cinco disciplinas, abre detalle y vueltas, carga series FIT sintéticas, comprueba caché, métricas ausentes y estados vacíos, registra/corrige/elimina ejecuciones manuales de fuerza y movilidad, y revisa teclado y layouts móviles. `test:e2e:pwa` permite ejecutar únicamente las comprobaciones de instalación y offline.
 
 El service worker solo guarda la pantalla offline y el icono público; no persiste HTML de actividades, respuestas de API ni otros datos deportivos en Cache Storage.
 

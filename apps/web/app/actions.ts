@@ -64,6 +64,19 @@ export async function startOlderRecoverySync() {
   }
 }
 
+export async function startGarminMetricsSync(formData: FormData) {
+  const start = String(formData.get("start_date") ?? "");
+  const end = String(formData.get("end_date") ?? "");
+  const query = new URLSearchParams({ start_date: start, end_date: end });
+  try {
+    const job = await apiFetch<{ id: string }>(`/api/garmin-metrics/sync?${query}`, { method: "POST" });
+    redirect(`/?metric_job=${encodeURIComponent(job.id)}#garmin-metrics-title`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect("/?error=garmin-metrics#garmin-metrics-title");
+  }
+}
+
 export async function createReportSnapshot(formData: FormData) {
   const type = String(formData.get("period_type") ?? "week");
   const params = new URLSearchParams({ period_type: type });
@@ -335,5 +348,41 @@ export async function deleteExercise(formData: FormData) {
   } catch (error) {
     if (error && typeof error === "object" && "digest" in error) throw error;
     planRedirect(planId, start, "exercise_error");
+  }
+}
+
+export async function saveExerciseExecution(formData: FormData) {
+  const id = String(formData.get("execution_id") ?? "").trim();
+  try {
+    const exercises = JSON.parse(String(formData.get("exercises_json") ?? "[]"));
+    const payload = {
+      local_date: String(formData.get("local_date") ?? ""),
+      sport: String(formData.get("sport") ?? "strength"),
+      title: String(formData.get("title") ?? "").trim(),
+      notes: String(formData.get("notes") ?? "").trim() || null,
+      planned_session_id: String(formData.get("planned_session_id") ?? "").trim() || null,
+      activity_external_id: String(formData.get("activity_external_id") ?? "").trim() || null,
+      exercises,
+    };
+    await apiFetch(`/api/executions${id ? `/${encodeURIComponent(id)}` : ""}`, {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    redirect("/executions?saved=1");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect(`/executions?error=save${id ? `&edit=${encodeURIComponent(id)}` : ""}`);
+  }
+}
+
+export async function deleteExerciseExecution(formData: FormData) {
+  const id = String(formData.get("execution_id") ?? "");
+  try {
+    await apiFetch(`/api/executions/${encodeURIComponent(id)}`, { method: "DELETE" });
+    redirect("/executions?deleted=1");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect(`/executions?error=delete`);
   }
 }

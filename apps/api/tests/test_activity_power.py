@@ -237,7 +237,7 @@ def test_local_fit_tool_rejects_malformed_pagination_without_exception():
     class App:
         def tool(self, **_kwargs):
             def register(function):
-                self.get_activity_power_fit = function
+                setattr(self, function.__name__, function)
                 return function
             return register
 
@@ -245,10 +245,10 @@ def test_local_fit_tool_rejects_malformed_pagination_without_exception():
         garmin_client = None
 
     app = connectiq_fit.register_tools(App(), ActivityAnalysis())
-    tool = app.get_activity_power_fit
-    for offset, limit in (("0", 1000), (0, True), (-1, 1000)):
-        result = asyncio.run(tool("123", offset, limit))
-        assert result == "Invalid activity ID"
+    for tool in (app.get_activity_power_fit, app.get_activity_series_fit):
+        for offset, limit in (("0", 1000), (0, True), (-1, 1000)):
+            result = asyncio.run(tool("123", offset, limit))
+            assert result == "Invalid activity ID"
 
 
 @pytest.mark.parametrize("raw", [
