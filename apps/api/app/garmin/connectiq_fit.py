@@ -35,6 +35,16 @@ CACHE_TTL_SECONDS = 90
 CHUNK_SIZE = 64 * 1024
 _CACHE_LOCK = threading.Lock()
 _POWER_CACHE: dict[str, Any] | None = None
+_SERIES_CACHE: dict[str, Any] | None = None
+
+STANDARD_SERIES_FIELDS = {
+    "heart_rate": (3, "bpm"),
+    "cadence": (4, "rpm"),
+    "speed": (6, "m/s"),
+    "altitude": (2, "m"),
+    "distance": (5, "m"),
+    "power": (7, "watts"),
+}
 
 
 def _safe_application_id(value: Any) -> str | None:
@@ -172,6 +182,7 @@ def _fit_field_definitions(fit_bytes: bytes) -> tuple[list[dict], list[dict]]:
         records.append({
             "timestamp": timestamp,
             "standard_power": message.get("power"),
+            "standard_fields": {name: message.get(name) for name in STANDARD_SERIES_FIELDS},
             "developer_fields": message.get("developer_fields", {}),
         })
 
@@ -260,6 +271,21 @@ def decode_power_fit(fit_bytes: bytes, configured_fields: tuple[Any, ...]) -> di
     return {"developer_field_candidates": candidates, "messages": messages, "record_count": len(records)}
 
 
+def decode_activity_series_fit(fit_bytes: bytes) -> dict:
+    """Decode only allowlisted standard record fields; never expose coordinates."""
+    _, records = _fit_field_definitions(fit_bytes)
+    messages = []
+    for index, record in enumerate(records):
+        fields = [{"name": "timestamp", "definition_number": 253, "value": record["timestamp"]}]
+        for name, (definition, units) in STANDARD_SERIES_FIELDS.items():
+            value = record["standard_fields"].get(name)
+            if not _finite(value):
+                continue
+            fields.append({"name": name, "definition_number": definition, "units": units, "value": value})
+        messages.append({"message_index": index, "type_index": index, "type": "record", "fields": fields})
+    return {"messages": messages, "record_count": len(records)}
+
+
 def _download_original_fit(client: Any, activity_id: str) -> bytes:
     """Stream the authenticated original-file endpoint through the MCP client."""
     path = f"{client.garmin_connect_fit_download}/{int(activity_id)}"
@@ -324,6 +350,55 @@ def _cached_page(activity_id: str, client: Any, offset: int, fields: tuple[Any, 
     return page
 
 
+def _cached_series_page(activity_id: str, client: Any, offset: int) -> dict:
+    """Return a page of allowlisted fields from the bounded FIT decode cache."""
+    global _SERIES_CACHE
+    now = time.monotonic()
+    if (_SERIES_CACHE is None or now - _SERIES_CACHE["created_at"] > CACHE_TTL_SECONDS
+            or _SERIES_CACHE["activity_id"] != activity_id):
+        _SERIES_CACHE = None
+    if offset == 0 and _SERIES_CACHE is None:
+        downloaded = _download_original_fit(client, activity_id)
+        fit_bytes = extract_fit_bytes(downloaded)
+        if not fit_bytes:
+            raise FileNotFoundError("FIT data not found")
+        decoded = decode_activity_series_fit(fit_bytes)
+        _SERIES_CACHE = {
+            "activity_id": activity_id,
+            "created_at": now,
+            "fit_size_bytes": len(fit_bytes),
+            "messages": decoded["messages"],
+        }
+        if len(json.dumps(_SERIES_CACHE, ensure_ascii=True, separators=(",", ":"))) > MAX_RESPONSE_CHARS:
+            _SERIES_CACHE = None
+            raise ValueError("Curated FIT cache exceeds the size limit")
+    if _SERIES_CACHE is None or _SERIES_CACHE["activity_id"] != activity_id:
+        raise ValueError("FIT page expired; restart from offset zero")
+    total = len(_SERIES_CACHE["messages"])
+    if offset > total:
+        raise ValueError("FIT page offset exceeds record count")
+    selected = _SERIES_CACHE["messages"][offset:offset + PAGE_LIMIT]
+    next_offset = offset + len(selected)
+    page = {
+        "activity_id": int(activity_id),
+        "source": "garmin_original_fit",
+        "fit_size_bytes": _SERIES_CACHE["fit_size_bytes"],
+        "record_stream": {"included": True, "total_count": total, "returned_count": len(selected)},
+        "pagination": {
+            "total_eligible_count": total, "returned_count": len(selected),
+            "offset": offset, "limit": PAGE_LIMIT,
+            "next_offset": next_offset if next_offset < total else None,
+        },
+        "messages": selected,
+    }
+    if next_offset == total:
+        _SERIES_CACHE = None
+    if len(json.dumps(page, ensure_ascii=True, separators=(",", ":"))) > MAX_RESPONSE_CHARS:
+        _SERIES_CACHE = None
+        raise ValueError("Curated FIT page exceeds the response size limit")
+    return page
+
+
 def register_tools(app: Any, activity_analysis: Any) -> Any:
     """Register local FIT power extension on the already authenticated MCP app."""
     from mcp.types import ToolAnnotations
@@ -349,6 +424,27 @@ def register_tools(app: Any, activity_analysis: Any) -> Any:
         except Exception:
             # Do not include exception text: FIT/parser/network errors can contain
             # request details or private metadata. The API maps this safe marker.
+            return f"Error downloading FIT data for activity {int(activity_id)}: bounded local FIT read failed"
+
+    @app.tool(annotations=ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True))
+    async def get_activity_series_fit(activity_id: str, message_offset: int = 0, message_limit: int = PAGE_LIMIT) -> str:
+        """Return bounded timestamped standard FIT sensor fields without location data."""
+        if (
+            not str(activity_id).isdecimal() or int(activity_id) <= 0
+            or type(message_offset) is not int or message_offset < 0
+            or type(message_limit) is not int or message_limit != PAGE_LIMIT
+        ):
+            return "Invalid activity ID"
+        client = activity_analysis.garmin_client
+        if client is None:
+            return "Garmin client is unavailable"
+        try:
+            with _CACHE_LOCK:
+                payload = _cached_series_page(str(int(activity_id)), client, message_offset)
+            return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        except FileNotFoundError:
+            return f"No FIT data returned for activity {int(activity_id)}"
+        except Exception:
             return f"Error downloading FIT data for activity {int(activity_id)}: bounded local FIT read failed"
 
     return app

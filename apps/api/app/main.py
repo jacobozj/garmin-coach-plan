@@ -19,6 +19,7 @@ from .garmin.demo import DemoGarminGateway, SYNTHETIC_CONNECT_IQ_APP_ID
 from .garmin.activity_detail import curate_activity_detail
 from .garmin.activity_splits import curate_activity_splits
 from .garmin.activity_power import PAGE_LIMIT, PowerCollector, PowerField, chart_samples, configured_fields, empty_power_result, mapping_hash
+from .garmin.activity_series import ActivitySeriesCollector, PAGE_LIMIT as SERIES_PAGE_LIMIT, chart_samples as chart_series_samples
 from .garmin.gateway import GarminGateway, GarminUnavailable, WorkoutPublicationGateway
 from .garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublicationGateway
 from .overview import activity_overview
@@ -83,6 +84,7 @@ def create_app(
     detail_sync_lock = asyncio.Lock()
     splits_sync_lock = asyncio.Lock()
     power_sync_lock = asyncio.Lock()
+    series_sync_lock = asyncio.Lock()
     power_fields = configured_fields(os.getenv("GARMIN_CONNECT_IQ_POWER_FIELDS"))
     if mode == "demo":
         power_fields += (PowerField("synthetic_ci_power", 42, "watts", "connect_iq",
@@ -119,6 +121,33 @@ def create_app(
                 "power_curve": power_duration_curve(
                     cached, "synthetic_fixture" if mode == "demo" else "garmin_fit_original",
                 ) if status in {"loaded", "empty"} else None,
+            }
+
+    def activity_series_response(activity_id: str) -> dict:
+        with sessions() as db:
+            row = db.scalar(select(Activity).where(
+                Activity.account_id == account_id, Activity.external_id == activity_id,
+            ))
+            if row is None:
+                raise HTTPException(status_code=404, detail="Actividad no encontrada")
+            cached = row.series_json or {}
+            status = "unloaded" if row.series_loaded_at is None else cached.get("status", "empty")
+            metrics = None
+            if status in {"loaded", "empty"}:
+                metrics = {}
+                for key, metric in (cached.get("metrics") or {}).items():
+                    metrics[key] = {
+                        name: value for name, value in metric.items() if name != "samples"
+                    }
+                    metrics[key]["samples"] = chart_series_samples(metric.get("samples", [])) if status == "loaded" else []
+            return {
+                "mode": mode,
+                "activity_id": activity_id,
+                "status": status,
+                "loaded_at": utc_isoformat(row.series_loaded_at) if row.series_loaded_at else None,
+                "source": cached.get("source") if status in {"loaded", "empty"} else None,
+                "record_count": cached.get("record_count") if status in {"loaded", "empty"} else None,
+                "metrics": metrics,
             }
 
     async def run_activity_job(job_id: str) -> None:
@@ -389,6 +418,19 @@ def create_app(
                 {key: value for key, value in row.power_json.items() if key not in {"samples", "mapping_hash"}}
                 if power_status(row) in {"loaded", "empty"} and row.power_json is not None else None
             )
+            series_cache = row.series_json or {}
+            detail["series_status"] = "unloaded" if row.series_loaded_at is None else series_cache.get("status", "empty")
+            detail["series_loaded_at"] = utc_isoformat(row.series_loaded_at) if row.series_loaded_at else None
+            detail["series_summary"] = (
+                {
+                    "source": series_cache.get("source"),
+                    "record_count": series_cache.get("record_count"),
+                    "metrics": {
+                        key: {name: value for name, value in metric.items() if name != "samples"}
+                        for key, metric in (series_cache.get("metrics") or {}).items()
+                    },
+                } if row.series_loaded_at is not None else None
+            )
             return {"mode": mode, "activity": detail}
 
     @app.post("/api/activities/{activity_id}/detail-sync")
@@ -494,6 +536,49 @@ def create_app(
                     row.power_json = curated
                     row.power_loaded_at = datetime.now(timezone.utc)
         return power_response(activity_id)
+
+    @app.get("/api/activities/{activity_id}/series")
+    def activity_series(activity_id: str) -> dict:
+        return activity_series_response(activity_id)
+
+    @app.post("/api/activities/{activity_id}/series-sync")
+    async def sync_activity_series(activity_id: str) -> dict:
+        async with series_sync_lock:
+            with sessions() as db:
+                row = db.scalar(select(Activity).where(
+                    Activity.account_id == account_id, Activity.external_id == activity_id,
+                ))
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Actividad no encontrada")
+                if row.series_loaded_at is not None:
+                    return activity_series_response(activity_id)
+            if mcp_start_task is not None:
+                await mcp_start_task
+            try:
+                collector = ActivitySeriesCollector(activity_id)
+                offset = 0
+                while True:
+                    page = await gateway.get_activity_fit_messages(activity_id, offset, SERIES_PAGE_LIMIT)
+                    if page is None:
+                        curated = collector.result()
+                        break
+                    next_offset = collector.add_page(page)
+                    if next_offset is None:
+                        curated = collector.result()
+                        break
+                    offset = next_offset
+            except GarminUnavailable as exc:
+                raise HTTPException(status_code=503, detail=str(exc)) from exc
+            with sessions.begin() as db:
+                row = db.scalar(select(Activity).where(
+                    Activity.account_id == account_id, Activity.external_id == activity_id,
+                ))
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Actividad no encontrada")
+                if row.series_loaded_at is None:
+                    row.series_json = curated
+                    row.series_loaded_at = datetime.now(timezone.utc)
+        return activity_series_response(activity_id)
 
     @app.post("/api/sync", status_code=202)
     async def start_sync() -> dict:

@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { apiFetch, type ActivityDetail, type ActivityPower } from "../../api";
-import { loadActivityDetail, loadActivitySplits, loadActivityPower } from "./actions";
+import { apiFetch, type ActivityDetail, type ActivityPower, type ActivitySeries } from "../../api";
+import { loadActivityDetail, loadActivitySplits, loadActivityPower, loadActivitySeries } from "./actions";
 import { sportName } from "../../sports";
 import { PowerSeries } from "./power-series";
+import { ActivitySeriesCharts } from "./activity-series";
 
 export const dynamic = "force-dynamic";
 
@@ -91,13 +92,14 @@ function lapMetrics(lap: Detail, sport: string): Metric[] {
 
 export default async function ActivityPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ detail_error?: string; splits_error?: string; power_error?: string }>;
+  searchParams: Promise<{ detail_error?: string; splits_error?: string; power_error?: string; series_error?: string }>;
 }) {
   const { id } = await params;
-  const { detail_error: detailError, splits_error: splitsError, power_error: powerError } = await searchParams;
-  const [result, power] = await Promise.all([
+  const { detail_error: detailError, splits_error: splitsError, power_error: powerError, series_error: seriesError } = await searchParams;
+  const [result, power, series] = await Promise.all([
     apiFetch<ActivityDetail>(`/api/activities/${encodeURIComponent(id)}`).catch(() => null),
     apiFetch<ActivityPower>(`/api/activities/${encodeURIComponent(id)}/power`).catch(() => null),
+    apiFetch<ActivitySeries>(`/api/activities/${encodeURIComponent(id)}/series`).catch(() => null),
   ]);
   const activity = result?.activity;
   const detail = activity?.detail ?? null;
@@ -151,6 +153,13 @@ export default async function ActivityPage({ params, searchParams }: {
         {power?.status === "empty" ? <div className="detail-callout"><p>No hay muestras de potencia identificadas con la configuración actual. Los metadatos FIT detectados aparecen abajo.</p></div> : null}
         {power?.status === "loaded" || power?.status === "empty" ? <PowerSeries power={power} /> : null}
       </section> : null}
+      <section className="activity-detail-section" aria-labelledby="activity-series-title">
+        <div className="activity-detail-intro"><div><h2 id="activity-series-title">Series FIT</h2><p>Pulso, cadencia, velocidad, altitud, distancia y potencia estándar si el archivo contiene muestras.</p></div>{series?.loaded_at ? <span>Consultadas {new Intl.DateTimeFormat("es-CO", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(series.loaded_at))} UTC</span> : null}</div>
+        {seriesError === "1" ? <p className="detail-alert" role="alert">No se pudieron leer las series FIT. La caché anterior permanece disponible; inténtalo de nuevo más tarde.</p> : null}
+        {!series ? <p className="detail-callout">Las series no están disponibles mientras la API no responda.</p> : null}
+        {series?.status === "unloaded" ? <div className="detail-callout"><p>Las series todavía no se han consultado. Se solicitará el FIT original y solo se guardarán campos estándar seleccionados, sin coordenadas.</p><form action={loadActivitySeries}><input type="hidden" name="activity_id" value={id} /><button type="submit">Consultar series FIT</button></form></div> : null}
+        {series?.status === "loaded" || series?.status === "empty" ? <ActivitySeriesCharts series={series} /> : null}
+      </section>
       <p className="detail-note">Solo se muestran campos presentes en los datos recibidos. Algunas métricas dependen del dispositivo y de los sensores usados.</p>
     </>}
   </main>;

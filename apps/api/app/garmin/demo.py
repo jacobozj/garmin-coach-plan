@@ -12,6 +12,7 @@ _FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "demo_activities.j
 _SLEEP_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "demo_sleep.json"
 _SPLITS_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "activity_splits_examples.json"
 _POWER_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "activity_fit_power_examples.json"
+_SERIES_FIXTURE = Path(__file__).resolve().parents[4] / "fixtures" / "activity_fit_series_examples.json"
 SYNTHETIC_CONNECT_IQ_APP_ID = "00000000000000000000000000000001"
 
 
@@ -113,6 +114,15 @@ class DemoGarminGateway:
                 },
             ),
             Capability(
+                name="get_activity_series_fit", effect="read",
+                input_schema={
+                    "type": "object", "required": ["activity_id"],
+                    "properties": {"activity_id": {"type": "string"},
+                                   "message_offset": {"type": "integer"},
+                                   "message_limit": {"type": "integer"}},
+                },
+            ),
+            Capability(
                 name="get_sleep_summary",
                 effect="read",
                 input_schema={"type": "object", "properties": {"date": {"type": "string"}}},
@@ -193,3 +203,43 @@ class DemoGarminGateway:
                 "total_count": len(records), "returned_count": len(messages)},
                 "pagination": pagination, "messages": messages,
                 "developer_field_candidates": candidates if offset == 0 else []}
+
+    async def get_activity_fit_messages(self, activity_id: str, offset: int, limit: int) -> dict | None:
+        cases = json.loads(_SERIES_FIXTURE.read_text(encoding="utf-8"))["cases"]
+        records = cases.get(activity_id)
+        if records is None:
+            return None
+        field_specs = {
+            "heart_rate": ("heart_rate", 3, "bpm"),
+            "cadence": ("cadence", 4, "rpm"),
+            "speed": ("speed", 6, "m/s"),
+            "altitude": ("altitude", 2, "m"),
+            "distance": ("distance", 5, "m"),
+            "power": ("power", 7, "watts"),
+        }
+        selected = records[offset:offset + limit]
+        messages = []
+        for index, record in enumerate(selected, start=offset):
+            fields = [{"name": "timestamp", "definition_number": 253, "value": record["timestamp"]}]
+            # Synthetic coordinates deliberately exercise the API privacy boundary.
+            fields += [
+                {"name": "position_lat", "definition_number": 0, "units": "semicircles", "value": record.get("position_lat", 123)},
+                {"name": "position_long", "definition_number": 1, "units": "semicircles", "value": record.get("position_long", -456)},
+            ]
+            for key, (name, definition, unit) in field_specs.items():
+                value = record.get(key)
+                if value is not None:
+                    fields.append({"name": name, "definition_number": definition, "units": unit, "value": value})
+            messages.append({"message_index": index, "type_index": index, "type": "record", "fields": fields})
+        pagination = {"total_eligible_count": len(records), "returned_count": len(messages),
+                      "offset": offset, "limit": limit}
+        if offset + len(messages) < len(records):
+            pagination["next_offset"] = offset + len(messages)
+        return {
+            "activity_id": activity_id,
+            "source": "garmin_original_fit",
+            "fit_size_bytes": 512,
+            "record_stream": {"included": True, "total_count": len(records), "returned_count": len(messages)},
+            "pagination": pagination,
+            "messages": messages,
+        }

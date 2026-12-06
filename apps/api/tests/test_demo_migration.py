@@ -75,7 +75,6 @@ def test_activity_splits_migration_upgrades_and_downgrades_without_losing_activi
         columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
         assert {"splits_json", "splits_loaded_at"} <= columns
         assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
-
     command.downgrade(config, "0006")
     with sessions() as db:
         columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
@@ -83,6 +82,29 @@ def test_activity_splits_migration_upgrades_and_downgrades_without_losing_activi
         assert "splits_loaded_at" not in columns
         assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
 
+
+def test_activity_series_migration_is_reversible_and_preserves_activity(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'series-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0016")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO activities (account_id, external_id, name, source_json, updated_at)
+            VALUES ('demo', 'demo-900', 'Sintética', '{}', :updated_at)
+        """), {"updated_at": utc_now()})
+    command.upgrade(config, "0017")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
+        assert {"series_json", "series_loaded_at"} <= columns
+        assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
+    command.downgrade(config, "0016")
+    with sessions() as db:
+        columns = {row[1] for row in db.execute(text("PRAGMA table_info(activities)"))}
+        assert "series_json" not in columns
+        assert "series_loaded_at" not in columns
+        assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
 
 def test_athlete_profile_migration_is_reversible(monkeypatch, tmp_path):
     url = f"sqlite:///{tmp_path / 'profile-migration.db'}"

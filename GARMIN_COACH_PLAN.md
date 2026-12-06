@@ -1,7 +1,7 @@
 # Garmin Coach — Especificación de producto y plan de implementación para Codex
 
 **Fecha:** 30 de noviembre de 2026  
-**Estado:** v1.3 — prioridad de uso local con interfaz propia para Garmin MCP; despliegue pospuesto.  
+**Estado:** v1.4 — uso exclusivamente local por decisión vigente; acceso remoto y PWA móvil aplazados.
 **Objetivo:** construir una aplicación personal de análisis deportivo y coaching conectada a Garmin Connect, aprovechando el trabajo de Taxuspt/garmin_mcp como infraestructura externa, sin reimplementar ni modificar su núcleo.
 
 ## 1. Instrucciones al agente de Codex
@@ -52,7 +52,7 @@ Quiero una aplicación que funcione como mi entrenador personal y centro de inte
 | P0 | Integración estable Garmin MCP, autenticación, sincronización histórica incremental, base de datos, modo demo separado |
 | P0 | Dashboard multideportivo, actividades, detalle, filtros, gráficos y estados de datos |
 | P0 | Calendario y plan manual/plantillas para las cinco disciplinas, editor de entrenamientos, vista previa y envío confirmado a Garmin cuando sea compatible |
-| P0 | PWA mobile-first instalable, acceso privado y seguro desde el celular, interfaz moderna y minimalista |
+| P0 | Interfaz local responsive, moderna y minimalista; acceso remoto e instalación móvil quedan aplazados |
 | P1 | Análisis de tendencias, comparaciones de actividades, recuperación, carga y reportes |
 | P1 | Planificador basado en reglas/plantillas y recomendaciones deterministas con evidencia; sin adaptación automática obligatoria |
 | P1 | Importación de archivos de actividades completadas, si existe capacidad soportada y verificable |
@@ -544,17 +544,17 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [x] Descripción de metodología y cobertura por gráfico.
 **Salida:** reportes reproducibles y métricas trazables; sin potenciómetro, FTP o HRV, la UI sigue siendo útil.
 
-### Fase 5 — Hardening y lanzamiento de PWA privada
-- [ ] Autenticación de sesión para acceso remoto; se aplaza mientras la app siga limitada al equipo local.
+### Fase 5 — Hardening local; acceso remoto aplazado
+- [ ] Autenticación de sesión para acceso remoto; fuera del alcance mientras se continúe solo en local.
 - [x] Backup y restauración de SQLite a una ruta nueva, con validación de integridad y sin incluir tokens.
 - [x] Estado durable e idempotencia de publicaciones locales/simuladas.
 - [x] Bitácora local append-only de transiciones por componente e intento; no copia DTO ni IDs Garmin externos.
 - [x] CI con lint, types, unit/integration/E2E sin credenciales Garmin.
 - [x] Diagnósticos operativos agregados para sync, recuperación y publicaciones; runbook de fallos locales.
 - [x] Estrategia de actualización upstream y prueba de rollback.
-- [ ] Evaluar acceso remoto privado e infraestructura; explícitamente aplazado, sin despliegues ni integraciones de hosting.
-- [ ] Validar HTTPS y acceso privado desde celular cuando se retome el trabajo remoto. La PWA local conserva shell y fallback offline sin datos privados.
-**Salida local actual:** app ejecutable localmente, CI, backup/restauración, diagnósticos agregados e historial local de publicaciones. El lanzamiento remoto y la fase 5 completa siguen pendientes de decisiones de autenticación/acceso remoto.
+- [ ] Evaluar acceso remoto privado e infraestructura; fuera del alcance actual, sin despliegues ni integraciones de hosting.
+- [ ] Validar HTTPS e instalación/acceso desde celular si se retoma el trabajo remoto. La PWA local conserva shell y fallback offline sin datos privados.
+**Salida local actual:** app ejecutable localmente, CI, backup/restauración, diagnósticos agregados e historial local de publicaciones. El trabajo activo sigue siendo local; autenticación remota, hosting, HTTPS y acceso móvil no bloquean ese alcance y quedan aplazados hasta nueva decisión.
 
 ### Fase 6 — Coach conversacional y adaptativo (post-MVP; no bloquea lanzamiento)
 - [ ] PlanEngine con restricciones configurables.
@@ -565,7 +565,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [ ] Test de respuestas sin datos, entradas no confiables y validación de propuestas.
 **Salida:** puedo obtener observaciones sustentadas, construir un plan revisable y aceptar cambios antes de enviarlos.
 
-**Orden de lanzamiento:** fases 0 → 1 → 2 → 3 → 4 → 5. Fase 6 únicamente después de disponer de un MVP funcional y validado; no exigir IA ni revisión adaptativa para lanzar.
+**Orden de entrega local:** fases 0 → 1 → 2 → 3 → 4 → hardening local de fase 5. Acceso remoto y PWA móvil quedan aplazados. Fase 6 únicamente después de validar el MVP; no exigir IA ni revisión adaptativa para el alcance local.
 
 ## 15. Pruebas y definición de terminado
 
@@ -586,7 +586,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [ ] Instalación documentada y modo sin Garmin para desarrollo.
 - [ ] Histórico recuperable con cobertura explícita, sync incremental idempotente y respaldo.
 - [ ] UI moderna, minimalista, mobile-first y responsive con navegación funcional, datos reales y diferenciación de datos ausentes.
-- [ ] PWA instalable en celular mediante acceso privado y HTTPS, con comportamiento offline explícito.
+- [ ] PWA instalable en celular mediante acceso privado y HTTPS, con comportamiento offline explícito (aplazado mientras el alcance sea solo local).
 - [ ] Historial, planificación y análisis de las cinco disciplinas; ejercicios de fuerza y estiramientos utilizables localmente aun cuando Garmin no permita enviarlos.
 - [ ] Workouts locales editables, validación, calendario, confirmación y resultado verificable de las operaciones soportadas.
 - [ ] Importación de actividades verificada o limitación documentada sin simular éxito.

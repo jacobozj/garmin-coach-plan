@@ -64,6 +64,9 @@ export type ActivityDetail = {
     power_status: "unsupported" | "unloaded" | "loaded" | "empty";
     power_loaded_at: string | null;
     power_summary: ActivityPowerSummary | null;
+    series_status: "unloaded" | "loaded" | "empty";
+    series_loaded_at: string | null;
+    series_summary: ActivitySeriesSummary | null;
     metrics: {
       moving_duration_seconds: number | null;
       avg_hr_bpm: number | null;
@@ -71,6 +74,32 @@ export type ActivityDetail = {
       calories: number | null;
     };
   };
+};
+
+export type ActivitySeriesSample = { timestamp: string; value: number };
+export type ActivitySeriesMetric = {
+  unit: string;
+  sample_count: number;
+  coverage_percent: number;
+  first_timestamp: string | null;
+  last_timestamp: string | null;
+  ambiguous_record_count: number;
+  duplicate_timestamp_count: number;
+  samples: ActivitySeriesSample[];
+};
+export type ActivitySeriesSummary = {
+  source: "garmin_original_fit" | null;
+  record_count: number | null;
+  metrics: Record<string, Omit<ActivitySeriesMetric, "samples">>;
+};
+export type ActivitySeries = {
+  mode: "demo" | "real";
+  activity_id: string;
+  status: "unloaded" | "loaded" | "empty";
+  loaded_at: string | null;
+  source: "garmin_original_fit" | null;
+  record_count: number | null;
+  metrics: Record<string, ActivitySeriesMetric> | null;
 };
 
 export type ActivityPowerSummary = {

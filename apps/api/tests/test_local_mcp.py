@@ -19,6 +19,8 @@ def test_local_mcp_lists_read_tools_without_garmin_login(tmp_path):
             assert "get_activities" in names
             assert "get_activity_power_fit" in names
             assert capabilities["get_activity_power_fit"] == "read"
+            assert "get_activity_series_fit" in names
+            assert capabilities["get_activity_series_fit"] == "read"
             assert "upload_workout" not in names
             status = gateway.connection_status()
             assert status["mcp_state"] == "ready"

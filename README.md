@@ -68,7 +68,7 @@ El panorama de la portada resume las actividades guardadas de un período de 28 
    .\.venv\Scripts\python -m apps.api.app.serve
    ```
 
-4. Dejar `npm run dev` activo en la segunda terminal y abrir **http://localhost:3000**. La pantalla mostrará si detecta tokens y si el subproceso MCP inició. Pulsar «Sincronizar actividades» y consultar el estado; los datos reales se guardan en `data/garmin_real.db`, separados de la demo. La lista admite búsqueda por nombre, deporte, fechas y páginas; cada actividad abre un resumen desde la caché. En esa página, «Consultar detalle» lee `get_activity` bajo demanda y guarda solo campos escalares curados en SQLite para las siguientes visitas y reinicios; no incluye mapas, vueltas ni series. Ver [caché del detalle](docs/activity-detail-cache.md). Una sincronización posterior revisa al menos los 30 días anteriores a la actividad más reciente en caché y se detiene al llegar a una página anterior y completamente conocida. Si faltan fechas, recorre todo el historial disponible.
+4. Dejar `npm run dev` activo en la segunda terminal y abrir **http://localhost:3000**. La pantalla mostrará si detecta tokens y si el subproceso MCP inició. Pulsar «Sincronizar actividades» y consultar el estado; los datos reales se guardan en `data/garmin_real.db`, separados de la demo. La lista admite búsqueda por nombre, deporte, fechas y páginas; cada actividad abre un resumen desde la caché. En esa página, «Consultar detalle» lee `get_activity` bajo demanda y guarda solo campos escalares curados en SQLite. Las vueltas y las series FIT también se consultan bajo demanda; la vista de series presenta gráficas SVG de campos estándar solo cuando el FIT contiene muestras y no incluye coordenadas. Ver [caché del detalle](docs/activity-detail-cache.md), [contrato de series FIT](docs/activity-series-contract.md) y [caché de potencia FIT](docs/activity-power-cache.md). Una sincronización posterior revisa al menos los 30 días anteriores a la actividad más reciente en caché y se detiene al llegar a una página anterior y completamente conocida. Si faltan fechas, recorre todo el historial disponible.
 
 Si los tokens caducan, ejecutar `.\scripts\connect-garmin.ps1 -ForceReauth` y reiniciar la API. El SDK solo registra herramientas de lectura en esta etapa. No se envían workouts ni se modifican datos de Garmin.
 
@@ -88,7 +88,7 @@ npm run test:e2e
 npm run test:e2e:pwa
 ```
 
-El recorrido completo sincroniza y filtra las cinco disciplinas, abre detalle y vueltas, comprueba estados sin datos/error, teclado y layouts de 375 px y escritorio. `test:e2e:pwa` permite ejecutar únicamente las comprobaciones de instalación y offline.
+El recorrido completo sincroniza y filtra las cinco disciplinas, abre detalle y vueltas, carga series FIT sintéticas, comprueba caché, métricas ausentes y estados vacíos, teclado y layouts móviles. `test:e2e:pwa` permite ejecutar únicamente las comprobaciones de instalación y offline.
 
 El service worker solo guarda la pantalla offline y el icono público; no persiste HTML de actividades, respuestas de API ni otros datos deportivos en Cache Storage.
 

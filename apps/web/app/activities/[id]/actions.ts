@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { apiFetch, type ActivityDetail, type ActivityPower } from "../../api";
+import { apiFetch, type ActivityDetail, type ActivityPower, type ActivitySeries } from "../../api";
 
 export async function loadActivityDetail(formData: FormData) {
   const id = formData.get("activity_id");
@@ -41,4 +41,16 @@ export async function loadActivityPower(formData: FormData) {
     failed = true;
   }
   redirect(`/activities/${encodeURIComponent(id)}?${failed ? "power_error=1" : "power=loaded"}#activity-power-title`);
+}
+
+export async function loadActivitySeries(formData: FormData) {
+  const id = formData.get("activity_id");
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) redirect("/");
+  let failed = false;
+  try {
+    await apiFetch<ActivitySeries>(`/api/activities/${encodeURIComponent(id)}/series-sync`, { method: "POST" }, 180000);
+  } catch {
+    failed = true;
+  }
+  redirect(`/activities/${encodeURIComponent(id)}?${failed ? "series_error=1" : "series=loaded"}#activity-series-title`);
 }
