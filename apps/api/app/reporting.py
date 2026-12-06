@@ -20,7 +20,7 @@ from .persistence.models import Activity, DailyMetric, RecoverySyncJob, ReportSn
 from .training_metrics import DISCIPLINE_SPORTS, training_metrics
 
 SCHEMA_VERSION = 1
-CALCULATION_VERSION = "f4.1"
+CALCULATION_VERSION = "f4.2"
 RECOVERY_LABELS = {
     "sleep_seconds": ("sleep_duration", "s", "mean_daily_value"),
     "sleep_score": ("sleep_score", "score", "mean_daily_value"),

@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
-from apps.api.app.persistence.models import Activity, Base, DailyMetric, ReportSnapshot
+from apps.api.app.persistence.models import Activity, Base, DailyMetric, ExerciseExecutionLog, ReportSnapshot
 from apps.api.app.reporting import resolve_period
 
 
@@ -84,6 +84,35 @@ def test_empty_custom_preview_and_invalid_period(tmp_path, monkeypatch):
     assert sleep["value"] is None and sleep["numerator"] == 0 and sleep["denominator"] == 29
     assert client.get("/api/reports/preview?period_type=week").status_code == 422
     assert client.post("/api/reports/snapshots?period_type=custom&start_date=2026-02-03&end_date=2026-02-01").status_code == 422
+
+
+def test_report_snapshot_includes_local_execution_metrics_and_exports_them_frozen(tmp_path, monkeypatch):
+    client, sessions = client_for(tmp_path, monkeypatch)
+    stamp = datetime(2026, 2, 3, tzinfo=timezone.utc)
+    with sessions.begin() as db:
+        db.add(ExerciseExecutionLog(
+            id="manual-strength-private-id", account_id="demo", local_date=date(2026, 2, 3),
+            sport="strength", title="Private workout title", notes=None,
+            exercises_json=[{"name": "Squat private", "sets": [{"repetitions": 5, "load_kg": 40}]}],
+            planned_session_id=None, activity_external_id=None, source="manual",
+            created_at=stamp, updated_at=stamp,
+        ))
+    response = client.post("/api/reports/snapshots?period_type=week&reference_date=2026-02-04")
+    content = response.json()["content"]
+    strength = content["sections"]["activities"]["disciplines"]["strength_training"]
+    assert strength["activity_count"] == 0
+    assert strength["execution_session_count"]["value"] == 1
+    assert strength["executed_set_volume"]["value"] == 200
+    assert strength["executed_set_volume"]["basis"] == "sum_of_load_kg_times_repetitions_for_sets_with_both_values"
+    assert content["calculation_version"] == "f4.2"
+    exported = client.get(f"/api/reports/snapshots/{response.json()['id']}/export?format=csv").text
+    assert "executed_set_volume" in exported and "manual_execution_log" in exported
+    assert "manual-strength-private-id" not in exported and "Squat private" not in exported
+    with sessions.begin() as db:
+        row = db.get(ExerciseExecutionLog, "manual-strength-private-id")
+        row.exercises_json = [{"name": "Changed", "sets": [{"repetitions": 1, "load_kg": 1}]}]
+    reread = client.get(f"/api/reports/snapshots/{response.json()['id']}").json()["content"]
+    assert reread == content
 
 
 def test_snapshot_aggregates_all_activities_in_batches_by_discipline(tmp_path, monkeypatch):

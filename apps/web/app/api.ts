@@ -42,6 +42,10 @@ export type AnalyticsSummary = {
     distance_meters: AnalyticsMetric;
     recorded_duration_pace_seconds_per_km?: AnalyticsMetric;
     executed_set_volume?: AnalyticsMetric;
+    execution_session_count?: AnalyticsMetric;
+    executed_set_count?: AnalyticsMetric;
+    execution_exercise_count?: AnalyticsMetric;
+    execution_duration_seconds?: AnalyticsMetric;
     plan_adherence?: {
       completed_sessions: number;
       eligible_sessions: number;

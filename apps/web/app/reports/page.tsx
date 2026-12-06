@@ -19,7 +19,7 @@ type Report = {
 type Snapshots = { snapshots: { id: string; period_type: string; start_date: string; end_date: string; timezone: string; generated_at: string; calculation_version: string }[] };
 
 const sports: Record<string, string> = { road_biking: "Ruta", mountain_biking: "MTB", running: "Running", strength_training: "Fuerza", stretching: "Estiramientos" };
-const labels: Record<string, string> = { activity_count: "Actividades", duration_seconds: "Duración", distance_meters: "Distancia", recorded_duration_pace_seconds_per_km: "Ritmo derivado de duración registrada", executed_set_volume: "Volumen de series ejecutadas", plan_adherence: "Adherencia al plan" };
+const labels: Record<string, string> = { activity_count: "Actividades de Garmin", duration_seconds: "Duración de actividades", distance_meters: "Distancia de actividades", recorded_duration_pace_seconds_per_km: "Ritmo derivado de duración registrada", execution_session_count: "Sesiones manuales", executed_set_count: "Series ejecutadas", executed_set_volume: "Tonelaje ejecutado", execution_exercise_count: "Ejercicios de movilidad", execution_duration_seconds: "Duración de movilidad", plan_adherence: "Adherencia al plan" };
 
 function metricParts(value: Report["sections"]["activities"]["disciplines"][string][string]) {
   if (typeof value === "number") return { value, unit: "actividades", coverage: 100, sample: value, eligible: value, source: "resumen de actividades en caché", basis: "conteo de actividades", unavailable: false, reason: "" };

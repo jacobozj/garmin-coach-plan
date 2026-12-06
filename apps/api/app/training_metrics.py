@@ -1,4 +1,4 @@
-"""Traceable activity and plan metrics from the local cache.
+"""Traceable activity, plan, and manual execution metrics from local storage.
 
 This module aggregates only values already stored by Garmin activity summaries or
 manually marked plan sessions. It does not infer sensor values or executed strength
@@ -12,7 +12,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .persistence.models import Activity, PlannedSession
+from .persistence.models import Activity, ExerciseExecutionLog, PlannedSession
 
 
 DISCIPLINE_SPORTS = {
@@ -51,7 +51,7 @@ def training_metrics(
     end_date: date,
     activity_source: str = "garmin",
 ) -> dict[str, Any]:
-    """Aggregate cached activity volume and manual plan adherence for a period."""
+    """Aggregate cached activity, manual execution, and plan metrics for a period."""
     rows = db.scalars(select(Activity).where(
         Activity.account_id == account_id,
         Activity.local_date >= start_date,
@@ -96,18 +96,62 @@ def training_metrics(
             }
 
         if discipline == "strength_training":
+            execution_rows = db.scalars(select(ExerciseExecutionLog).where(
+                ExerciseExecutionLog.account_id == account_id,
+                ExerciseExecutionLog.sport == "strength",
+                ExerciseExecutionLog.local_date >= start_date,
+                ExerciseExecutionLog.local_date <= end_date,
+            )).all()
+            sets = [set_row for row in execution_rows for exercise in row.exercises_json
+                    for set_row in exercise.get("sets", [])]
+            measured_sets = [set_row for set_row in sets
+                             if _valid_nonnegative(set_row.get("load_kg"))
+                             and _valid_nonnegative(set_row.get("repetitions"))
+                             and set_row.get("repetitions", 0) >= 1]
+            tonnage = (sum(item["load_kg"] * item["repetitions"] for item in measured_sets)
+                       if measured_sets else None)
+            execution_source = "manual_execution_log"
+            metric_data["execution_session_count"] = {
+                **_metric(len(execution_rows), len(execution_rows), len(execution_rows),
+                          "sessions", execution_source),
+                "basis": "count_of_manual_strength_execution_logs",
+            }
+            metric_data["executed_set_count"] = {
+                **_metric(len(sets), len(sets), len(sets), "sets", execution_source),
+                "basis": "count_of_sets_in_manual_strength_execution_logs",
+            }
             metric_data["executed_set_volume"] = {
-                "value": None,
-                "unit": "kg_repetitions",
-                "sample_count": 0,
-                "eligible_count": count,
-                "coverage_percent": 0.0,
-                "source": "not_collected",
-                "available": False,
-                "reason": "No hay series ejecutadas almacenadas; los ejercicios locales son planificados.",
+                **_metric(tonnage, len(measured_sets), len(sets), "kg_repetitions", execution_source),
+                "available": bool(measured_sets),
+                "basis": "sum_of_load_kg_times_repetitions_for_sets_with_both_values",
+                **({} if measured_sets else {"reason": "No hay series con carga y repeticiones registradas."}),
             }
 
         if discipline == "stretching":
+            execution_rows = db.scalars(select(ExerciseExecutionLog).where(
+                ExerciseExecutionLog.account_id == account_id,
+                ExerciseExecutionLog.sport == "mobility",
+                ExerciseExecutionLog.local_date >= start_date,
+                ExerciseExecutionLog.local_date <= end_date,
+            )).all()
+            exercises = [exercise for row in execution_rows for exercise in row.exercises_json]
+            duration_values = [exercise["duration_seconds"] for exercise in exercises
+                               if _valid_nonnegative(exercise.get("duration_seconds"))]
+            execution_source = "manual_execution_log"
+            metric_data["execution_session_count"] = {
+                **_metric(len(execution_rows), len(execution_rows), len(execution_rows),
+                          "sessions", execution_source),
+                "basis": "count_of_manual_mobility_execution_logs",
+            }
+            metric_data["execution_exercise_count"] = {
+                **_metric(len(exercises), len(exercises), len(exercises), "exercises", execution_source),
+                "basis": "count_of_exercises_in_manual_mobility_execution_logs",
+            }
+            metric_data["execution_duration_seconds"] = {
+                **_metric(sum(duration_values) if duration_values else None,
+                          len(duration_values), len(exercises), "s", execution_source),
+                "basis": "sum_of_recorded_manual_mobility_exercise_durations",
+            }
             plan_rows = db.scalars(select(PlannedSession).where(
                 PlannedSession.account_id == account_id,
                 PlannedSession.sport == "mobility",

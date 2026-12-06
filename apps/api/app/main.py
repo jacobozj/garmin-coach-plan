@@ -31,7 +31,7 @@ from .reporting import create_reports_router
 from .training_metrics import training_metrics
 from .workout_api import create_workout_router
 from .persistence.database import make_session_factory
-from .persistence.models import Activity, AthleteProfile, DailyMetric, RecoverySyncJob, SyncJob
+from .persistence.models import Activity, AthleteProfile, DailyMetric, ExerciseExecutionLog, RecoverySyncJob, SyncJob
 from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
 from .sync import SyncService, job_dict
 
@@ -294,7 +294,10 @@ def create_app(
             demo_latest = db.scalar(select(func.max(Activity.local_date)).where(
                 Activity.account_id == account_id,
             )) if mode == "demo" else None
-            end_date = to_date or demo_latest or datetime.now(sync.zone).date()
+            execution_latest = db.scalar(select(func.max(ExerciseExecutionLog.local_date)).where(
+                ExerciseExecutionLog.account_id == account_id,
+            )) if mode == "demo" else None
+            end_date = to_date or max(filter(None, (demo_latest, execution_latest)), default=None) or datetime.now(sync.zone).date()
             start_date = from_date or end_date - timedelta(days=27)
             summary = training_metrics(
                 db, account_id, start_date, end_date,

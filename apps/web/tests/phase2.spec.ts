@@ -34,6 +34,27 @@ test.describe.serial("recorrido demo de fase 2", () => {
     await page.screenshot({ path: "test-results/desktop-detail.png" });
   });
 
+  test("muestra ejecuciones manuales aunque no haya actividades Garmin en el período", async ({ page }) => {
+    const created = await page.request.post("http://127.0.0.1:8013/api/executions", {
+      data: {
+        local_date: "2027-01-01", sport: "strength", title: "Fuerza manual E2E",
+        exercises: [{ ordinal: 0, name: "Flexión", sets: [{ repetitions: 10, load_kg: 0 }] }],
+      },
+    });
+    expect(created.ok()).toBe(true);
+    const payload = await created.json();
+    await page.goto("/");
+    const overview = page.getByRole("region", { name: "Tu actividad por deporte" });
+    await expect(overview.getByText("Aún no hay actividades ni ejecuciones manuales en este período.")).toHaveCount(0);
+    const strength = overview.locator(".overview-sport").filter({ has: page.getByRole("heading", { name: "Fuerza" }) });
+    await expect(strength.getByText("0 actividades", { exact: true })).toBeVisible();
+    await expect(strength.getByText("1 sesiones", { exact: false })).toBeVisible();
+    await expect(strength.getByText("0 kg·rep", { exact: false })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const deleted = await page.request.delete(`http://127.0.0.1:8013/api/executions/${payload.execution.id}`);
+    expect(deleted.ok()).toBe(true);
+  });
+
   test("resume cinco deportes con cobertura explícita en escritorio y móvil", async ({ page }) => {
     await page.goto("/");
     const overview = page.getByRole("region", { name: "Tu actividad por deporte" });
@@ -78,6 +99,10 @@ test.describe.serial("recorrido demo de fase 2", () => {
     await page.keyboard.press("Tab");
     const workouts = page.getByRole("link", { name: "Workouts", exact: true });
     await expect(workouts).toBeFocused();
+    await page.keyboard.press("Tab");
+    const executions = page.getByRole("link", { name: "Ejecuciones", exact: true });
+    await expect(executions).toBeFocused();
+    expect(await executions.evaluate((element) => getComputedStyle(element).outlineWidth)).not.toBe("0px");
     await page.keyboard.press("Tab");
     const reports = page.getByRole("link", { name: "Reportes", exact: true });
     await expect(reports).toBeFocused();

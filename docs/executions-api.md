@@ -42,4 +42,4 @@ La migración `0018` crea `exercise_execution_logs`. El arranque con `python -m 
 
 Las pruebas de contrato y aislamiento están en `apps/api/tests/test_exercise_executions.py`; la migración reversible se cubre en `apps/api/tests/test_demo_migration.py`. La página tiene pruebas E2E para crear, corregir y borrar fuerza, y registrar movilidad, con datos de demo.
 
-La creación del registro ya está disponible; las agregaciones de series/repeticiones/carga en resumen y reportes quedan pendientes en [issue #77](https://github.com/jacobozj/garmin-coach-plan/issues/77). Hasta entonces, esas vistas no usan estos registros para calcular métricas de ejecución.
+El resumen y los reportes agregan los registros por cuenta y fecha local. Fuerza expone sesiones, series y tonelaje; el tonelaje suma solo series con repeticiones y carga presentes (carga cero válida). Movilidad expone sesiones, ejercicios y duración registrada por separado. Consulta [métricas analíticas](analytics-metrics.md) y [reportes](reports.md) para fórmulas, unidades y cobertura.

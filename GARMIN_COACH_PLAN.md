@@ -541,10 +541,10 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [x] Motor de agregación de intervalos y métricas con tests.
 - [x] Comparación avanzada, curva de potencia y análisis de FIT bajo demanda cuando haya datos.
 - [x] Métricas específicas de running y adherencia a estiramientos, sin mezclar unidades o fuentes incompatibles.
-- [ ] Agregaciones de series, repeticiones, carga y duración desde las ejecuciones manuales de fuerza/movilidad en resumen y reportes; pendiente en issue #77.
+- [x] Agregaciones de sesiones, series, tonelaje y duración desde ejecuciones manuales en resumen y reportes, con cobertura explícita y sin mezclarlas con actividades ni prescripciones.
 - [x] Reportes semanales/mensuales, exportación y snapshots.
 - [x] Descripción de metodología y cobertura por gráfico.
-**Salida parcial:** reportes reproducibles y métricas trazables para las fuentes integradas; las agregaciones de ejecuciones manuales de fuerza/movilidad siguen pendientes en #77. Sin potenciómetro, FTP o HRV, la UI sigue siendo útil.
+**Salida:** reportes reproducibles y métricas trazables para actividades, ejecuciones manuales, planes y recuperación. Sin potenciómetro, FTP o HRV, la UI sigue siendo útil.
 
 ### Fase 5 — Hardening local; acceso remoto aplazado
 - [ ] Autenticación de sesión para acceso remoto; fuera del alcance mientras se continúe solo en local.
@@ -590,7 +590,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [x] UI local responsive con navegación funcional, demo claramente identificada, datos Garmin cacheados y diferenciación de datos ausentes.
 - [ ] PWA instalable en celular mediante acceso privado y HTTPS, con comportamiento offline explícito (aplazado mientras el alcance sea solo local).
 - [x] Historial y planificación de las cinco disciplinas; las prescripciones y ejecuciones manuales de fuerza/movilidad se guardan localmente aunque Garmin no permita enviarlas.
-- [ ] Agregar las ejecuciones de fuerza/movilidad al análisis y reportes con unidades, cobertura y procedencia; pendiente en #77.
+- [x] Agregar las ejecuciones de fuerza/movilidad al análisis y reportes con unidades, cobertura y procedencia.
 - [x] Workouts locales editables, validación, calendario, confirmación y resultado verificable para las operaciones Garmin soportadas; el envío directo a dispositivo no está habilitado.
 - [x] La importación de actividades completadas no está soportada por el SHA fijado; la limitación está documentada y no se simula éxito.
 - [x] Reportes usan datos trazables y no inventan valores; el coach conversacional y adaptativo se evalúa por separado en post-MVP.
@@ -598,7 +598,7 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 - [x] El producto local básico no requiere suscripción paga de hosting o LLM.
 - [x] No se integra un proveedor LLM ni se requiere revisión adaptativa automática para el MVP.
 
-**Estado del MVP local:** ya se pueden registrar ejecuciones manuales de fuerza/movilidad, además de los flujos base de conexión, sincronización, planes y publicación local/Garmin. Falta integrar esos registros al análisis y reportes (#77); las métricas Garmin no disponibles y sus límites se detallan en `docs/upstream.md`. La instalación móvil por Internet, autenticación remota y HTTPS permanecen aplazados por decisión del usuario; no forman parte del MVP local actual.
+**Estado del MVP local:** ya se pueden registrar y analizar ejecuciones manuales de fuerza/movilidad, además de los flujos base de conexión, sincronización, planes y publicación local/Garmin. Las métricas Garmin no disponibles y sus límites se detallan en `docs/upstream.md`. La instalación móvil por Internet, autenticación remota y HTTPS permanecen aplazados por decisión del usuario; no forman parte del MVP local actual.
 
 ## 16. Decisiones de producto confirmadas y pendientes
 
