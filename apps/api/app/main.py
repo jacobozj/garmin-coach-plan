@@ -30,6 +30,8 @@ from .operations_diagnostics import create_operations_diagnostics_router
 from .reporting import create_reports_router
 from .training_metrics import training_metrics
 from .workout_api import create_workout_router
+from .garmin_metrics_api import create_garmin_metrics_router
+from .garmin_metrics_sync import GarminMetricsSyncService
 from .persistence.database import make_session_factory
 from .persistence.models import Activity, AthleteProfile, DailyMetric, ExerciseExecutionLog, RecoverySyncJob, SyncJob
 from .recovery_sync import MAX_RANGE_DAYS, RecoverySyncService, recovery_job_dict
@@ -79,6 +81,9 @@ def create_app(
     account_id = "demo" if mode == "demo" else "primary"
     sync = SyncService(sessions, gateway, os.getenv("APP_TIMEZONE", "America/Bogota"), account_id)
     recovery_sync = RecoverySyncService(sessions, gateway, account_id)
+    garmin_metrics_sync = GarminMetricsSyncService(
+        sessions, gateway, account_id, "synthetic" if mode == "demo" else "garmin",
+    )
     tasks: set[asyncio.Task] = set()
     mcp_start_task: asyncio.Task | None = None
     publication_mcp_start_task: asyncio.Task | None = None
@@ -161,6 +166,11 @@ def create_app(
             await mcp_start_task
         await recovery_sync.run_job(job_id)
 
+    async def run_garmin_metrics_job(job_id: str) -> None:
+        if mcp_start_task is not None:
+            await mcp_start_task
+        await garmin_metrics_sync.run_job(job_id)
+
     def launch(job_id: str) -> None:
         if any(not task.done() and task.get_name() == job_id for task in tasks):
             return
@@ -172,6 +182,13 @@ def create_app(
         if any(not task.done() and task.get_name() == job_id for task in tasks):
             return
         task = asyncio.create_task(run_recovery_job(job_id), name=job_id)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    def launch_garmin_metrics(job_id: str) -> None:
+        if any(not task.done() and task.get_name() == job_id for task in tasks):
+            return
+        task = asyncio.create_task(run_garmin_metrics_job(job_id), name=job_id)
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
@@ -200,6 +217,8 @@ def create_app(
             launch(job_id)
         for job_id in recovery_sync.recover_interrupted():
             launch_recovery(job_id)
+        for job_id in garmin_metrics_sync.recover_interrupted():
+            launch_garmin_metrics(job_id)
         yield
         for task in tasks:
             task.cancel()
@@ -225,6 +244,9 @@ def create_app(
     app.include_router(create_operations_diagnostics_router(sessions, account_id, environment))
     app.include_router(create_reports_router(sessions, account_id, sync.zone,
                                              "synthetic" if mode == "demo" else "garmin"))
+    app.include_router(create_garmin_metrics_router(
+        sessions, account_id, sync.zone, garmin_metrics_sync, launch_garmin_metrics,
+    ))
 
     @app.middleware("http")
     async def require_internal_token(request: Request, call_next):

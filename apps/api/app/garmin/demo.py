@@ -2,7 +2,7 @@
 
 import json
 import hashlib
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from .gateway import Capability
@@ -127,6 +127,30 @@ class DemoGarminGateway:
                 effect="read",
                 input_schema={"type": "object", "properties": {"date": {"type": "string"}}},
             ),
+            Capability(name="get_stats", effect="read", input_schema={
+                "type": "object", "required": ["date"], "properties": {"date": {"type": "string"}},
+            }),
+            Capability(name="get_training_readiness", effect="read", input_schema={
+                "type": "object", "required": ["date"], "properties": {"date": {"type": "string"}},
+            }),
+            Capability(name="get_training_status", effect="read", input_schema={
+                "type": "object", "required": ["date"], "properties": {"date": {"type": "string"}},
+            }),
+            Capability(name="get_training_load_balance", effect="read", input_schema={
+                "type": "object", "required": ["date"], "properties": {"date": {"type": "string"}},
+            }),
+            Capability(name="get_hrv_trend", effect="read", input_schema={
+                "type": "object", "required": ["start_date", "end_date"], "properties": {
+                    "start_date": {"type": "string"}, "end_date": {"type": "string"}},
+            }),
+            Capability(name="get_training_load_trend", effect="read", input_schema={
+                "type": "object", "required": ["start_date", "end_date"], "properties": {
+                    "start_date": {"type": "string"}, "end_date": {"type": "string"}},
+            }),
+            Capability(name="get_vo2max_trend", effect="read", input_schema={
+                "type": "object", "required": ["start_date", "end_date"], "properties": {
+                    "start_date": {"type": "string"}, "end_date": {"type": "string"}},
+            }),
         ]
 
     async def list_activities(self, start: int, limit: int) -> dict:
@@ -145,6 +169,82 @@ class DemoGarminGateway:
     async def get_sleep_summary(self, day: date) -> dict | None:
         summaries = json.loads(_SLEEP_FIXTURE.read_text(encoding="utf-8"))
         return summaries.get(day.isoformat())
+
+    @staticmethod
+    def _trend_days(start_date: date, end_date: date):
+        return (start_date + timedelta(days=offset)
+                for offset in range((end_date - start_date).days + 1))
+
+    async def get_daily_metrics(self, day: date) -> dict:
+        offset = day.toordinal() % 5
+        return {
+            "date": day.isoformat(), "total_steps": 7200 + offset * 400,
+            "daily_step_goal": 10000, "distance_meters": 5400 + offset * 250,
+            "floors_ascended": 8, "total_calories": 2120 + offset * 20,
+            "active_calories": 520 + offset * 15, "highly_active_seconds": 3300,
+            "active_seconds": 6200, "moderate_intensity_minutes": 42,
+            "vigorous_intensity_minutes": 18, "min_heart_rate_bpm": 48,
+            "max_heart_rate_bpm": 141 + offset, "resting_heart_rate_bpm": 54 + offset,
+            "last_7_days_avg_resting_hr": 55, "avg_stress_level": 27 + offset,
+            "max_stress_level": 61, "body_battery_charged": 62,
+            "body_battery_drained": 48, "body_battery_highest": 88,
+            "body_battery_lowest": 34, "body_battery_current": 70,
+            "avg_spo2_percent": 97, "lowest_spo2_percent": 91,
+            "avg_waking_respiration": 15.2, "highest_respiration": 24,
+            "lowest_respiration": 10,
+        }
+
+    async def get_training_readiness(self, day: date) -> list[dict]:
+        value = 72 - day.toordinal() % 8
+        return [{
+            "date": day.isoformat(), "level": "HIGH", "score": value,
+            "feedback": "Buen equilibrio sintético", "sleep_score": 78,
+            "recovery_time_hours": 14.0, "acute_load": 430.0,
+            "hrv_weekly_avg": 48.0, "training_load_factor_percent": 82,
+        }]
+
+    async def get_training_status(self, day: date) -> dict:
+        offset = day.toordinal() % 6
+        return {
+            "date": day.isoformat(), "training_status": "PRODUCTIVE",
+            "training_status_feedback": "Productivo · dato sintético",
+            "vo2_max": 48.2 + offset * 0.1, "cycling_vo2_max": 52.0 + offset * 0.1,
+            "acute_load": 430 + offset * 8, "chronic_load": 390 + offset * 5,
+            "load_ratio": 1.08, "acwr_status": "OPTIMAL",
+            "monthly_load_aerobic_low": 1050, "monthly_load_aerobic_high": 890,
+            "monthly_load_anaerobic": 240, "training_balance_feedback": "Equilibrado",
+        }
+
+    async def get_training_load_balance(self, day: date) -> dict:
+        return {
+            "date": day.isoformat(), "feedback": "Equilibrado · dato sintético",
+            "aerobic_low": {"load": 1050, "target_min": 800, "target_max": 1700, "status": "within"},
+            "aerobic_high": {"load": 890, "target_min": 650, "target_max": 1400, "status": "within"},
+            "anaerobic": {"load": 240, "target_min": 200, "target_max": 600, "status": "within"},
+        }
+
+    async def get_hrv_trend(self, start_date: date, end_date: date) -> dict:
+        trend = [{"date": day.isoformat(), "last_night_avg_hrv_ms": 46 + day.toordinal() % 7,
+                  "weekly_avg_hrv_ms": 48, "status": "BALANCED"}
+                 for day in self._trend_days(start_date, end_date)]
+        values = [row["last_night_avg_hrv_ms"] for row in trend]
+        return {"start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+                "days_with_data": len(trend), "period_avg_hrv_ms": round(sum(values) / len(values), 1),
+                "trend": trend}
+
+    async def get_training_load_trend(self, start_date: date, end_date: date) -> dict:
+        trend = [{"date": day.isoformat(), "atl": 430, "ctl": 390, "tsb": -40,
+                  "acwr": 1.08, "acwr_status": "OPTIMAL"}
+                 for day in self._trend_days(start_date, end_date)]
+        return {"start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+                "days_with_data": len(trend), "trend": trend}
+
+    async def get_vo2max_trend(self, start_date: date, end_date: date) -> dict:
+        trend = [{"date": day.isoformat(), "sport": "running", "vo2_max": 48.2,
+                  "carried_forward": True}
+                 for day in self._trend_days(start_date, end_date)]
+        return {"start_date": start_date.isoformat(), "end_date": end_date.isoformat(),
+                "data_points": len(trend), "sport": "running", "trend": trend}
 
     async def get_activity(self, activity_id: str) -> dict | None:
         activities = json.loads(_FIXTURE.read_text(encoding="utf-8"))["activities"]

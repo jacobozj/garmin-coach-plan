@@ -64,6 +64,19 @@ export async function startOlderRecoverySync() {
   }
 }
 
+export async function startGarminMetricsSync(formData: FormData) {
+  const start = String(formData.get("start_date") ?? "");
+  const end = String(formData.get("end_date") ?? "");
+  const query = new URLSearchParams({ start_date: start, end_date: end });
+  try {
+    const job = await apiFetch<{ id: string }>(`/api/garmin-metrics/sync?${query}`, { method: "POST" });
+    redirect(`/?metric_job=${encodeURIComponent(job.id)}#garmin-metrics-title`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    redirect("/?error=garmin-metrics#garmin-metrics-title");
+  }
+}
+
 export async function createReportSnapshot(formData: FormData) {
   const type = String(formData.get("period_type") ?? "week");
   const params = new URLSearchParams({ period_type: type });

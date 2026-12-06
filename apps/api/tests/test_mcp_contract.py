@@ -29,6 +29,98 @@ def test_pinned_upstream_read_schema():
     assert fit["properties"]["message_offset"]["type"] == "integer"
     assert fit["properties"]["message_limit"]["type"] == "integer"
     assert "upload_workout" not in schemas
+    expected = {
+        "get_stats": ["date"], "get_training_readiness": ["date"],
+        "get_training_status": ["date"], "get_training_load_balance": ["date"],
+        "get_hrv_trend": ["start_date", "end_date"],
+        "get_training_load_trend": ["start_date", "end_date"],
+        "get_vo2max_trend": ["start_date", "end_date"],
+    }
+    for name, required in expected.items():
+        assert schemas[name]["required"] == required
+
+
+METRIC_READ_CASES = [
+    ("get_daily_metrics", "get_stats", {"date": "2026-12-01"}, {"total_steps": 7400}),
+    ("get_training_readiness", "get_training_readiness", {"date": "2026-12-01"}, [{"score": 82}]),
+    ("get_training_status", "get_training_status", {"date": "2026-12-01"}, {"training_status": "PRODUCTIVE"}),
+    ("get_training_load_balance", "get_training_load_balance", {"date": "2026-12-01"}, {"aerobic_low": {"load": 800}}),
+    ("get_hrv_trend", "get_hrv_trend", {"start_date": "2026-12-01", "end_date": "2026-12-02"}, {"trend": []}),
+    ("get_training_load_trend", "get_training_load_trend", {"start_date": "2026-12-01", "end_date": "2026-12-02"}, {"trend": []}),
+    ("get_vo2max_trend", "get_vo2max_trend", {"start_date": "2026-12-01", "end_date": "2026-12-02"}, {"trend": []}),
+]
+
+
+def _invoke_metric_wrapper(gateway, method_name, arguments):
+    from datetime import date
+    method = getattr(gateway, method_name)
+    if "start_date" in arguments:
+        return asyncio.run(method(date(2026, 12, 1), date(2026, 12, 2)))
+    return asyncio.run(method(date(2026, 12, 1)))
+
+
+@pytest.mark.parametrize("method_name,tool_name,arguments,payload", METRIC_READ_CASES)
+def test_health_metric_wrappers_call_exact_tool_args_and_parse_json(
+    tmp_path, method_name, tool_name, arguments, payload,
+):
+    class FakeGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            assert method == "call_tool" and args == (tool_name, arguments)
+            return SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=json.dumps(payload))])
+
+    assert _invoke_metric_wrapper(FakeGateway(tmp_path), method_name, arguments) == payload
+
+
+@pytest.mark.parametrize("method_name,tool_name,arguments,_payload", METRIC_READ_CASES)
+def test_health_metric_wrappers_treat_upstream_missing_as_absent(
+    tmp_path, method_name, tool_name, arguments, _payload,
+):
+    missing = {
+        "get_daily_metrics": "No stats found for 2026-12-01",
+        "get_training_readiness": "No training readiness data found for 2026-12-01",
+        "get_training_status": "No training status data found for 2026-12-01.",
+        "get_training_load_balance": "No training load balance data found for 2026-12-01.",
+        "get_hrv_trend": "No HRV data found",
+        "get_training_load_trend": "No training load data found",
+        "get_vo2max_trend": "No VO2 max data found",
+    }[method_name]
+
+    class FakeGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            assert method == "call_tool" and args == (tool_name, arguments)
+            return SimpleNamespace(isError=False, content=[SimpleNamespace(type="text", text=missing)])
+
+    assert _invoke_metric_wrapper(FakeGateway(tmp_path), method_name, arguments) is None
+
+
+@pytest.mark.parametrize("method_name,tool_name,arguments,_payload", METRIC_READ_CASES)
+def test_health_metric_wrapper_errors_are_redacted(tmp_path, method_name, tool_name, arguments, _payload):
+    class FakeGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            assert method == "call_tool" and args == (tool_name, arguments)
+            return SimpleNamespace(isError=True, content=[SimpleNamespace(
+                type="text", text="Error retrieving metrics: private token details",
+            )])
+
+    with pytest.raises(GarminUnavailable) as error:
+        _invoke_metric_wrapper(FakeGateway(tmp_path), method_name, arguments)
+    assert "private token details" not in str(error.value)
+
+
+@pytest.mark.parametrize("method_name,tool_name,arguments,_payload", METRIC_READ_CASES)
+def test_health_metric_wrappers_reject_upstream_text_error_without_error_flag(
+    tmp_path, method_name, tool_name, arguments, _payload,
+):
+    class FakeGateway(LocalMcpGarminGateway):
+        async def _request(self, method, *args):
+            assert method == "call_tool" and args == (tool_name, arguments)
+            return SimpleNamespace(isError=False, content=[SimpleNamespace(
+                type="text", text="Error retrieving metrics: private token details",
+            )])
+
+    with pytest.raises(GarminUnavailable) as error:
+        _invoke_metric_wrapper(FakeGateway(tmp_path), method_name, arguments)
+    assert "private token details" not in str(error.value)
 
 
 def test_pinned_upstream_publication_schema_is_snapshotted():

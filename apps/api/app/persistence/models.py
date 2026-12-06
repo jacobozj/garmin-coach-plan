@@ -81,6 +81,35 @@ class RecoverySyncJob(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class GarminMetricSnapshot(Base):
+    """Curated local health/training metrics, separate from activities and sleep rows."""
+    __tablename__ = "garmin_metric_snapshots"
+    __table_args__ = (UniqueConstraint("account_id", "local_date", name="uq_garmin_metric_account_date"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    local_date: Mapped[date] = mapped_column(Date, index=True)
+    payload_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    source: Mapped[str] = mapped_column(String(32))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class GarminMetricsSyncJob(Base):
+    """Resumable, bounded daily sync for the extra read-only Garmin metrics."""
+    __tablename__ = "garmin_metrics_sync_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    next_date: Mapped[date] = mapped_column(Date)
+    processed_days: Mapped[int] = mapped_column(Integer)
+    last_error: Mapped[str | None] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class ReportSnapshot(Base):
     """Frozen report payload; rows are append-only through the API."""
     __tablename__ = "report_snapshots"

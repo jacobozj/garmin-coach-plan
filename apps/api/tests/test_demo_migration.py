@@ -6,6 +6,7 @@ from sqlalchemy import text
 from apps.api.app.garmin.demo import DemoGarminGateway
 from apps.api.app.main import create_app
 from apps.api.app.persistence.database import make_session_factory
+from apps.api.app.persistence.models import Activity
 from apps.api.app.sync import utc_now
 
 
@@ -288,3 +289,39 @@ def test_publication_event_migration_preserves_operations_and_is_reversible(monk
         tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
         assert "workout_publication_events" not in tables
         assert db.execute(text("SELECT state FROM workout_publications WHERE id='operation-1'")).scalar() == "unknown"
+
+
+def test_garmin_metric_snapshots_migration_is_reversible_and_preserves_existing_data(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'garmin-metrics-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0018")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.add(Activity(account_id="demo", external_id="kept-activity", name="Synthetic",
+            sport="running", source_json={"synthetic": True}, updated_at=utc_now()))
+
+    command.upgrade(config, "0019")
+    with sessions.begin() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert {"garmin_metric_snapshots", "garmin_metrics_sync_jobs"} <= tables
+        db.execute(text("""
+            INSERT INTO garmin_metric_snapshots (account_id, local_date, payload_json, source, updated_at)
+            VALUES ('demo', '2026-12-01', '{"daily":{}}', 'synthetic_fixture', :now)
+        """), {"now": utc_now()})
+        db.execute(text("""
+            INSERT INTO garmin_metrics_sync_jobs
+                (id, account_id, status, start_date, end_date, next_date, processed_days,
+                 last_error, created_at, updated_at)
+            VALUES ('metric-job', 'demo', 'succeeded', '2026-12-01', '2026-12-01',
+                    '2026-12-02', 1, NULL, :now, :now)
+        """), {"now": utc_now()})
+        assert db.execute(text("SELECT count(*) FROM garmin_metric_snapshots")).scalar() == 1
+        assert db.execute(text("SELECT count(*) FROM garmin_metrics_sync_jobs")).scalar() == 1
+
+    command.downgrade(config, "0018")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "garmin_metric_snapshots" not in tables
+        assert "garmin_metrics_sync_jobs" not in tables
+        assert db.scalar(text("SELECT count(*) FROM activities WHERE external_id='kept-activity'")) == 1

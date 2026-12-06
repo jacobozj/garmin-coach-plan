@@ -104,7 +104,7 @@ def test_report_snapshot_includes_local_execution_metrics_and_exports_them_froze
     assert strength["execution_session_count"]["value"] == 1
     assert strength["executed_set_volume"]["value"] == 200
     assert strength["executed_set_volume"]["basis"] == "sum_of_load_kg_times_repetitions_for_sets_with_both_values"
-    assert content["calculation_version"] == "f4.2"
+    assert content["calculation_version"] == "f4.3"
     exported = client.get(f"/api/reports/snapshots/{response.json()['id']}/export?format=csv").text
     assert "executed_set_volume" in exported and "manual_execution_log" in exported
     assert "manual-strength-private-id" not in exported and "Squat private" not in exported

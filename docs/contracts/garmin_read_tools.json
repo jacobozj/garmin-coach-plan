@@ -150,6 +150,27 @@
       }
     },
     {
+      "name": "get_hrv_trend",
+      "input_schema": {
+        "properties": {
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ],
+        "title": "get_hrv_trendArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "get_sleep_summary",
       "input_schema": {
         "properties": {
@@ -166,6 +187,91 @@
       }
     },
     {
+      "name": "get_stats",
+      "input_schema": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "get_statsArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_training_load_balance",
+      "input_schema": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "get_training_load_balanceArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_training_load_trend",
+      "input_schema": {
+        "properties": {
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ],
+        "title": "get_training_load_trendArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_training_readiness",
+      "input_schema": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "get_training_readinessArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_training_status",
+      "input_schema": {
+        "properties": {
+          "date": {
+            "title": "Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date"
+        ],
+        "title": "get_training_statusArguments",
+        "type": "object"
+      }
+    },
+    {
       "name": "get_unit_system",
       "input_schema": {
         "properties": {},
@@ -178,6 +284,27 @@
       "input_schema": {
         "properties": {},
         "title": "get_user_profileArguments",
+        "type": "object"
+      }
+    },
+    {
+      "name": "get_vo2max_trend",
+      "input_schema": {
+        "properties": {
+          "start_date": {
+            "title": "Start Date",
+            "type": "string"
+          },
+          "end_date": {
+            "title": "End Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start_date",
+          "end_date"
+        ],
+        "title": "get_vo2max_trendArguments",
         "type": "object"
       }
     }

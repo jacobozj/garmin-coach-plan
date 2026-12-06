@@ -56,6 +56,33 @@ export type AnalyticsSummary = {
   }>;
 };
 
+export type GarminMetricField = { value: number | string | Record<string, unknown>; unit: string; source: string; carried_forward?: boolean };
+export type GarminMetricSnapshotPayload = {
+  daily: Record<string, GarminMetricField>;
+  readiness: Record<string, GarminMetricField>;
+  training: Record<string, GarminMetricField>;
+  load_balance: Record<string, GarminMetricField>;
+  hrv: Record<string, GarminMetricField>;
+  source: "synthetic_fixture" | "garmin";
+};
+export type GarminMetricDay = { date: string; metrics: GarminMetricSnapshotPayload | null; updated_at: string | null };
+export type GarminMetricsPage = {
+  mode: "synthetic" | "garmin";
+  start_date: string;
+  end_date: string;
+  timezone: string;
+  days_with_data: number;
+  eligible_days: number;
+  coverage: Record<string, Record<string, { sample_count: number; eligible_days: number; coverage_percent: number }>>;
+  days: GarminMetricDay[];
+  latest_sync: GarminMetricsSyncJob | null;
+};
+export type GarminMetricsSyncJob = {
+  id: string; status: "queued" | "running" | "succeeded" | "partial" | "needs_auth";
+  start_date: string; end_date: string; next_date: string; processed_days: number;
+  last_error: string | null; updated_at: string;
+};
+
 export type ActivityDetail = {
   mode: "demo" | "real";
   activity: Activity & {
