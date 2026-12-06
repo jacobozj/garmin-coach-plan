@@ -36,7 +36,7 @@ export default async function WorkoutsPage({ searchParams }: { searchParams: Pro
   const steps = selected?.steps ?? starter;
 
   return <main className="shell workout-shell" id="main-content">
-    <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Editor local</span></nav></header>
+    <header className="topbar"><Link className="brand-name" href="/">Garmin Coach</Link><nav className="topbar-nav" aria-label="Navegación principal"><Link href="/plan">Plan</Link><Link href="/executions">Ejecuciones</Link><Link href="/profile">Perfil</Link><span className="topbar-tag">Editor local</span></nav></header>
     <section className="workout-heading"><div><p className="section-kicker">Entrenamientos estructurados</p><h1>Diseña cada bloque.</h1><p>Define pasos, repeticiones y objetivos. Revisa el DTO antes de confirmar la publicación.</p></div><a className="workout-new" href="/workouts">＋ Nuevo workout</a></section>
     {params.saved ? <p className="notice" role="status">Workout guardado. La revisión local quedó actualizada.</p> : null}
     {params.created ? <p className="notice" role="status">Plantilla copiada a tu biblioteca. Revisa y edita el preview.</p> : null}

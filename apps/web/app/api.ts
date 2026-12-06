@@ -269,6 +269,29 @@ export type TrainingPlan = {
 export type TrainingPlanPage = { timezone: string; plans: TrainingPlan[] };
 export type TrainingPlanResponse = { timezone: string; plan: TrainingPlan; sessions: PlannedSession[] };
 export type TrainingPlanCreated = { timezone: string; plan: TrainingPlan };
+
+export type ExecutionSet = { repetitions: number | null; load_kg: number | null; notes: string | null };
+export type ExecutionExercise = {
+  ordinal: number;
+  name: string;
+  body_region: string | null;
+  duration_seconds: number | null;
+  notes: string | null;
+  sets: ExecutionSet[];
+};
+export type ExerciseExecution = {
+  id: string;
+  local_date: string;
+  sport: "strength" | "mobility";
+  title: string;
+  notes: string | null;
+  planned_session_id: string | null;
+  activity_external_id: string | null;
+  source: "manual";
+  exercises: ExecutionExercise[];
+  created_at: string;
+  updated_at: string;
+};
 export type PlannedExercise = {
   id: string;
   session_id: string;

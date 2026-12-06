@@ -6,10 +6,10 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import ValidationError
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
-from .persistence.models import Activity, PlannedExercise, PlannedSession, PlannedSessionRevision, TrainingPlan, Workout
+from .persistence.models import Activity, ExerciseExecutionLog, PlannedExercise, PlannedSession, PlannedSessionRevision, TrainingPlan, Workout
 from .planned_exercises import ExerciseCreate, ExerciseReorder, ExerciseUpdate
 from .training_plan import PlanCreate, PlannedSessionCreate, PlannedSessionUpdate, PlanUpdate
 
@@ -231,6 +231,13 @@ def create_planning_router(
     def delete_plan(plan_id: str) -> dict:
         with sessions.begin() as db:
             _owned_plan(db, account_id, plan_id)
+            session_ids = select(PlannedSession.id).where(
+                PlannedSession.plan_id == plan_id, PlannedSession.account_id == account_id,
+            )
+            db.execute(update(ExerciseExecutionLog).where(
+                ExerciseExecutionLog.account_id == account_id,
+                ExerciseExecutionLog.planned_session_id.in_(session_ids),
+            ).values(planned_session_id=None))
             db.execute(delete(PlannedSessionRevision).where(
                 PlannedSessionRevision.plan_id == plan_id, PlannedSessionRevision.account_id == account_id,
             ))
@@ -280,6 +287,11 @@ def create_planning_router(
             _ensure_in_plan(plan, validated.local_date)
             _ensure_activity(db, account_id, validated.matched_activity_id)
             _ensure_workout(db, account_id, validated.workout_id, validated.sport)
+            if validated.sport != row.sport or validated.status != "completed":
+                db.execute(update(ExerciseExecutionLog).where(
+                    ExerciseExecutionLog.account_id == account_id,
+                    ExerciseExecutionLog.planned_session_id == session_id,
+                ).values(planned_session_id=None))
             _record_revision(db, row, now)
             for field, value in validated.model_dump().items():
                 setattr(row, field, value)
@@ -296,6 +308,10 @@ def create_planning_router(
             plan = _owned_plan(db, account_id, plan_id)
             row = _owned_session(db, account_id, plan_id, session_id)
             _record_revision(db, row, now)
+            db.execute(update(ExerciseExecutionLog).where(
+                ExerciseExecutionLog.account_id == account_id,
+                ExerciseExecutionLog.planned_session_id == session_id,
+            ).values(planned_session_id=None))
             db.delete(row)
             plan.revision += 1
             plan.updated_at = now

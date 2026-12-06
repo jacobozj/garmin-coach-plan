@@ -24,6 +24,7 @@ from .garmin.gateway import GarminGateway, GarminUnavailable, WorkoutPublication
 from .garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublicationGateway
 from .overview import activity_overview
 from .planning_api import create_planning_router
+from .exercise_executions import create_exercise_execution_router
 from .publication_api import create_publication_router
 from .operations_diagnostics import create_operations_diagnostics_router
 from .reporting import create_reports_router
@@ -216,6 +217,7 @@ def create_app(
 
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
     app.include_router(create_planning_router(sessions, account_id, sync.zone))
+    app.include_router(create_exercise_execution_router(sessions, account_id))
     app.include_router(create_workout_router(sessions, account_id))
     # Publication remains synthetic unless its separate opt-in configuration is valid.
     app.state.synthetic_publication_gateway = publication_gateway

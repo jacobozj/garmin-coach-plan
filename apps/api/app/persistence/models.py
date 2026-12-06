@@ -179,6 +179,26 @@ class PlannedExercise(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class ExerciseExecutionLog(Base):
+    """A user-entered record of performed strength or mobility work."""
+    __tablename__ = "exercise_execution_logs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    local_date: Mapped[date] = mapped_column(Date, index=True)
+    sport: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(120))
+    notes: Mapped[str | None] = mapped_column(Text)
+    exercises_json: Mapped[list[dict[str, Any]]] = mapped_column(JSON)
+    planned_session_id: Mapped[str | None] = mapped_column(
+        ForeignKey("planned_sessions.id", ondelete="SET NULL"), index=True,
+    )
+    activity_external_id: Mapped[str | None] = mapped_column(String(128), index=True)
+    source: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class Workout(Base):
     __tablename__ = "workouts"
 

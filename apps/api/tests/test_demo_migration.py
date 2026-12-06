@@ -106,6 +106,29 @@ def test_activity_series_migration_is_reversible_and_preserves_activity(monkeypa
         assert "series_loaded_at" not in columns
         assert db.execute(text("SELECT count(*) FROM activities")).scalar() == 1
 
+
+def test_exercise_execution_migration_is_reversible(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'exercise-execution-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0017")
+    sessions = make_session_factory(url)
+    command.upgrade(config, "0018")
+    with sessions.begin() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "exercise_execution_logs" in tables
+        db.execute(text("""
+            INSERT INTO exercise_execution_logs
+            (id, account_id, local_date, sport, title, notes, exercises_json, planned_session_id,
+             activity_external_id, source, created_at, updated_at)
+            VALUES ('execution-1', 'demo', '2026-12-03', 'strength', 'Sesión', NULL, '[]', NULL,
+                    NULL, 'manual', :now, :now)
+        """), {"now": utc_now()})
+    command.downgrade(config, "0017")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "exercise_execution_logs" not in tables
+
 def test_athlete_profile_migration_is_reversible(monkeypatch, tmp_path):
     url = f"sqlite:///{tmp_path / 'profile-migration.db'}"
     monkeypatch.setenv("DATABASE_URL", url)
