@@ -235,7 +235,10 @@ def create_app(
             await publication_gateway.close()
 
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
-    app.include_router(create_planning_router(sessions, account_id, sync.zone))
+    app.include_router(create_planning_router(
+        sessions, account_id, sync.zone,
+        "synthetic_fixture" if mode == "demo" else "garmin_activity_summary",
+    ))
     app.include_router(create_exercise_execution_router(sessions, account_id))
     app.include_router(create_workout_router(sessions, account_id))
     # Publication remains synthetic unless its separate opt-in configuration is valid.
