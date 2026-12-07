@@ -559,13 +559,15 @@ Criterios de comparación de free tiers: horas de servicio, hibernación, reinic
 **Salida local actual:** app ejecutable localmente, CI, backup/restauración, diagnósticos agregados e historial local de publicaciones. El trabajo activo sigue siendo local; autenticación remota, hosting, HTTPS y acceso móvil no bloquean ese alcance y quedan aplazados hasta nueva decisión.
 
 ### Fase 6 — Coach conversacional y adaptativo (post-MVP; no bloquea lanzamiento)
-- [ ] PlanEngine con restricciones configurables.
-- [ ] Evaluación de historial reciente, objetivos y seguimiento.
-- [ ] Propuestas de revisión semanal del plan con diff, razones y aceptación manual.
-- [ ] Job semanal opcional con horario configurable; análisis de datos suficientes y propuesta pendiente de aprobación, nunca publicación automática.
+- [x] PlanEngine determinista v1.0.0: vista previa local con disponibilidad, evidencia por historial y restricciones explícitas de descanso; no guarda ni publica cambios. El objetivo libre todavía no se interpreta para escoger periodización.
+- [ ] Extender las reglas para relacionar historial con objetivos, fases y seguimiento sin inferir nivel cuando falten datos.
+- [x] Propuestas de revisión semanal del plan con diff de sesiones/workouts, razones, evidencia y aceptación o rechazo manual.
+- [x] Job semanal opcional y durable con zona horaria, deduplicación, recuperación tras reinicio, pausa y cancelación; no aplica cambios sin aprobación.
 - [ ] CoachService y proveedor LLM opcional desacoplado.
 - [ ] Test de respuestas sin datos, entradas no confiables y validación de propuestas.
 **Salida:** puedo obtener observaciones sustentadas, construir un plan revisable y aceptar cambios antes de enviarlos.
+
+La primera implementación local de PlanEngine y revisión semanal está descrita en [vista previa del PlanEngine](docs/plan-engine.md) y [revisión semanal](docs/plan-review.md). El objetivo sigue siendo contexto declarativo y requiere reglas específicas adicionales antes de cerrar la issue #54.
 
 **Orden de entrega local:** fases 0 → 1 → 2 → 3 → 4 → hardening local de fase 5. Acceso remoto y PWA móvil quedan aplazados. Fase 6 únicamente después de validar el MVP; no exigir IA ni revisión adaptativa para el alcance local.
 

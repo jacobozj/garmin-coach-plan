@@ -325,3 +325,43 @@ def test_garmin_metric_snapshots_migration_is_reversible_and_preserves_existing_
         assert "garmin_metric_snapshots" not in tables
         assert "garmin_metrics_sync_jobs" not in tables
         assert db.scalar(text("SELECT count(*) FROM activities WHERE external_id='kept-activity'")) == 1
+
+
+def test_plan_review_migration_is_reversible_and_keeps_existing_plan(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path / 'plan-review-migration.db'}"
+    monkeypatch.setenv("DATABASE_URL", url)
+    config = Config("alembic.ini")
+    command.upgrade(config, "0019")
+    sessions = make_session_factory(url)
+    with sessions.begin() as db:
+        db.execute(text("""
+            INSERT INTO training_plans
+                (id, account_id, name, start_date, end_date, status, source, revision, created_at, updated_at)
+            VALUES ('kept-plan', 'demo', 'Plan sintético', '2026-12-01', '2026-12-31',
+                    'planned', 'manual', 1, '2026-12-01', '2026-12-01')
+        """))
+
+    command.upgrade(config, "0020")
+    with sessions.begin() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert {"plan_review_schedules", "plan_review_jobs"} <= tables
+        db.execute(text("""
+            INSERT INTO plan_review_schedules
+                (account_id, plan_id, enabled, paused, weekday, local_time, timezone, updated_at)
+            VALUES ('demo', 'kept-plan', 0, 0, 0, '09:00', 'America/Bogota', '2026-12-01')
+        """))
+        db.execute(text("""
+            INSERT INTO plan_review_jobs
+                (id, account_id, plan_id, week_start, dedupe_key, state, baseline_revision,
+                 created_at, updated_at)
+            VALUES ('review-job', 'demo', 'kept-plan', '2026-12-07', 'manual:week', 'queued', 1,
+                    '2026-12-01', '2026-12-01')
+        """))
+        assert db.execute(text("SELECT count(*) FROM plan_review_jobs")).scalar() == 1
+
+    command.downgrade(config, "0019")
+    with sessions() as db:
+        tables = {row[0] for row in db.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+        assert "plan_review_schedules" not in tables
+        assert "plan_review_jobs" not in tables
+        assert db.execute(text("SELECT count(*) FROM training_plans WHERE id='kept-plan'")).scalar() == 1
