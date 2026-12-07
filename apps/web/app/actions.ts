@@ -215,6 +215,58 @@ export async function updatePlannedSession(formData: FormData) {
   }
 }
 
+export async function createPlanReview(formData: FormData) {
+  const planId = String(formData.get("plan_id"));
+  const weekStart = String(formData.get("week_start"));
+  try {
+    await apiFetch(`/api/plans/${encodeURIComponent(planId)}/reviews`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ week_start: weekStart }),
+    });
+    planRedirect(planId, weekStart, "review_created");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(planId, weekStart, "review_error");
+  }
+}
+
+export async function decidePlanReview(formData: FormData) {
+  const planId = String(formData.get("plan_id"));
+  const jobId = String(formData.get("job_id"));
+  const weekStart = String(formData.get("week_start"));
+  const decision = String(formData.get("decision"));
+  if (!(decision === "accept" || decision === "reject" || decision === "cancel")) {
+    planRedirect(planId, weekStart, "review_error");
+  }
+  try {
+    await apiFetch(`/api/plans/${encodeURIComponent(planId)}/reviews/${encodeURIComponent(jobId)}/${decision}`, { method: "POST" });
+    planRedirect(planId, weekStart, `review_${decision}`);
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(planId, weekStart, "review_error");
+  }
+}
+
+export async function savePlanReviewSchedule(formData: FormData) {
+  const planId = String(formData.get("plan_id"));
+  const weekStart = String(formData.get("week_start"));
+  try {
+    await apiFetch(`/api/plans/${encodeURIComponent(planId)}/review-schedule`, {
+      method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: formData.get("enabled") === "on",
+        paused: formData.get("paused") === "on",
+        weekday: Number(formData.get("weekday")),
+        local_time: formData.get("local_time"), timezone: formData.get("timezone"),
+      }),
+    });
+    planRedirect(planId, weekStart, "schedule_saved");
+  } catch (error) {
+    if (error && typeof error === "object" && "digest" in error) throw error;
+    planRedirect(planId, weekStart, "review_error");
+  }
+}
+
 export async function deletePlannedSession(formData: FormData) {
   const planId = String(formData.get("plan_id"));
   const sessionId = String(formData.get("session_id"));

@@ -188,6 +188,42 @@ class PlannedSessionRevision(Base):
     changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class PlanReviewSchedule(Base):
+    """Optional weekly local schedule for generating review proposals."""
+    __tablename__ = "plan_review_schedules"
+
+    account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    plan_id: Mapped[str] = mapped_column(ForeignKey("training_plans.id", ondelete="CASCADE"), index=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)
+    weekday: Mapped[int] = mapped_column(Integer)
+    local_time: Mapped[time] = mapped_column(Time)
+    timezone: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class PlanReviewJob(Base):
+    """Durable job and reviewable proposal snapshot for one plan week."""
+    __tablename__ = "plan_review_jobs"
+    __table_args__ = (UniqueConstraint("account_id", "dedupe_key", name="uq_plan_review_account_dedupe"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    account_id: Mapped[str] = mapped_column(String(64), index=True)
+    plan_id: Mapped[str] = mapped_column(ForeignKey("training_plans.id", ondelete="CASCADE"), index=True)
+    week_start: Mapped[date] = mapped_column(Date)
+    dedupe_key: Mapped[str] = mapped_column(String(128))
+    state: Mapped[str] = mapped_column(String(24), index=True)
+    baseline_revision: Mapped[int] = mapped_column(Integer)
+    input_fingerprint: Mapped[str | None] = mapped_column(String(64))
+    proposal_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    last_error_code: Mapped[str | None] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class PlannedExercise(Base):
     __tablename__ = "planned_exercises"
 

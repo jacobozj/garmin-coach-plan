@@ -301,7 +301,7 @@ export type PlannedSession = {
   duration_minutes: number | null;
   status: "draft" | "planned" | "rest" | "postponed" | "completed";
   notes: string | null;
-  source: "manual";
+  source: "manual" | "plan_engine";
   revision: number;
   matched_activity_id: string | null;
   workout_id: string | null;
@@ -321,6 +321,45 @@ export type TrainingPlan = {
 export type TrainingPlanPage = { timezone: string; plans: TrainingPlan[] };
 export type TrainingPlanResponse = { timezone: string; plan: TrainingPlan; sessions: PlannedSession[] };
 export type TrainingPlanCreated = { timezone: string; plan: TrainingPlan };
+
+export type PlanReviewSchedule = {
+  plan_id: string;
+  enabled: boolean;
+  paused: boolean;
+  weekday: number;
+  local_time: string;
+  timezone: string;
+  updated_at: string | null;
+};
+export type PlanReviewChange = {
+  action: "add" | "update" | "unchanged";
+  date: string;
+  session_id: string | null;
+  reason_code: string;
+  reason: string;
+  current: { sport: string | null; duration_minutes: number | null; workout_id: string | null } | null;
+  proposed: { local_date: string; sport: string; duration_minutes: number; workout_id: string | null } | null;
+  workout_change?: { before: string | null; after: string | null; reason: string };
+  evidence?: { recent_samples?: number; observed_median_minutes?: number; recent_weekly_minutes?: number };
+};
+export type PlanReviewJob = {
+  id: string;
+  plan_id: string;
+  week_start: string;
+  state: "queued" | "running" | "pending_approval" | "accepted" | "rejected" | "cancelled" | "failed" | "stale" | "needs_input" | "no_changes";
+  baseline_revision: number;
+  proposal: {
+    changes: PlanReviewChange[];
+    summary: { adds: number; updates: number; unchanged: number };
+    approval_required: boolean;
+    external_effect: boolean;
+    plan_engine?: { reasons: { code: string; message: string }[] };
+  } | null;
+  created_at: string;
+  updated_at: string;
+  decided_at: string | null;
+  last_error_code: string | null;
+};
 
 export type ExecutionSet = { repetitions: number | null; load_kg: number | null; notes: string | null };
 export type ExecutionExercise = {

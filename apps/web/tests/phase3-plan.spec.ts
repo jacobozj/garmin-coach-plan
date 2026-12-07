@@ -18,6 +18,12 @@ test("crea un plan y mueve una sesión conservando revisión local", async ({ pa
   await page.getByRole("button", { name: "Crear plan" }).click();
   await expect(page.getByRole("status")).toContainText("Plan creado");
 
+  await expect(page.getByRole("heading", { name: "Revisión semanal" })).toBeVisible();
+  await page.getByRole("button", { name: "Preparar revisión de esta semana" }).click();
+  await expect(page.getByRole("status")).toContainText("Revisión preparada");
+  await expect(page.locator(".plan-review-item")).toContainText("Faltan datos");
+  await expect(page.locator(".plan-review-item")).toContainText("objetivo");
+
   const monday = page.locator(".calendar-day").first();
   await monday.getByText("Añadir sesión").click();
   await monday.getByLabel("Título").fill("Rodaje controlado");

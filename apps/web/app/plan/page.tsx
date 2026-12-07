@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { createPlan, createPlannedSession, deleteExercise, deletePlannedSession, saveExercise, updatePlannedSession } from "../actions";
-import { apiFetch, type LocalWorkout, type PlannedExercise, type PlannedSession, type TrainingPlan, type TrainingPlanPage, type TrainingPlanResponse } from "../api";
+import { apiFetch, type LocalWorkout, type PlanReviewJob, type PlanReviewSchedule, type PlannedExercise, type PlannedSession, type TrainingPlan, type TrainingPlanPage, type TrainingPlanResponse } from "../api";
+import { PlanReviewPanel } from "./review-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -47,19 +48,31 @@ function ExerciseFields({ exercise }: { exercise?: PlannedExercise }) {
   </>;
 }
 
-export default async function PlanPage({ searchParams }: { searchParams: Promise<{ start?: string; plan?: string; created?: string; saved?: string; deleted?: string; error?: string; exercise_saved?: string; exercise_deleted?: string; exercise_error?: string }> }) {
+export default async function PlanPage({ searchParams }: { searchParams: Promise<{ start?: string; plan?: string; created?: string; saved?: string; deleted?: string; error?: string; exercise_saved?: string; exercise_deleted?: string; exercise_error?: string; review_created?: string; review_accept?: string; review_reject?: string; review_cancel?: string; schedule_saved?: string; review_error?: string }> }) {
   const params = await searchParams;
   const weekStart = mondayFor(params.start);
   const weekEnd = addDays(weekStart, 6);
   let page: TrainingPlanPage | null = null;
   let activePlan: TrainingPlan | null = null;
   let workouts: LocalWorkout[] = [];
+  let reviewSchedule: PlanReviewSchedule | null = null;
+  let planReviews: PlanReviewJob[] = [];
   try { workouts = (await apiFetch<{ workouts: LocalWorkout[] }>("/api/workouts")).workouts; } catch { /* workouts remain optional */ }
   try {
     page = await apiFetch<TrainingPlanPage>(`/api/plans?from_date=${weekStart}&to_date=${weekEnd}`);
     const selected = params.plan ?? page.plans[0]?.id;
     if (selected) { const detail = await apiFetch<TrainingPlanResponse>(`/api/plans/${encodeURIComponent(selected)}`); activePlan = { ...detail.plan, sessions: detail.sessions }; }
   } catch { /* explicit state below */ }
+  if (activePlan) {
+    try {
+      const [schedule, reviews] = await Promise.all([
+        apiFetch<{ schedule: PlanReviewSchedule }>(`/api/plans/${encodeURIComponent(activePlan.id)}/review-schedule`),
+        apiFetch<{ reviews: PlanReviewJob[] }>(`/api/plans/${encodeURIComponent(activePlan.id)}/reviews?limit=5`),
+      ]);
+      reviewSchedule = schedule.schedule;
+      planReviews = reviews.reviews;
+    } catch { /* review controls render with the explicit unavailable state below */ }
+  }
   const days = Array.from({ length: 7 }, (_, index) => addDays(weekStart, index));
   const sessions = activePlan?.sessions ?? [];
   const exerciseResults = activePlan ? await Promise.all(sessions.filter((session) => session.sport === "strength" || session.sport === "mobility").map(async (session) => {
@@ -95,6 +108,8 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
 
     {activePlan ? <>
       <section className="plan-context"><div><span>Plan activo</span><h2>{activePlan.name}</h2><p>{activePlan.goal || "Sin objetivo escrito todavía."}</p></div><dl><div><dt>Revisión</dt><dd>{activePlan.revision}</dd></div><div><dt>Período</dt><dd>{activePlan.start_date} — {activePlan.end_date}</dd></div><div><dt>Fuente</dt><dd>Manual local</dd></div></dl></section>
+      {reviewSchedule ? <PlanReviewPanel planId={activePlan.id} weekStart={weekStart} schedule={reviewSchedule} reviews={planReviews} state={Object.keys(params).find((key) => key.startsWith("review_") || key === "schedule_saved")} canReviewWeek={weekStart >= activePlan.start_date && weekEnd <= activePlan.end_date} />
+        : <p className="notice">No se pudo cargar el programador de revisiones. Comprueba la API y las migraciones locales.</p>}
       <section className="week-calendar" aria-label="Calendario semanal">
         {days.map((date) => { const daySessions = sessions.filter((session) => session.local_date === date); return <section className="calendar-day" key={date} aria-labelledby={`day-${date}`}>
           <header><h2 id={`day-${date}`}>{dayLabel(date)}</h2><span>{daySessions.length || "Sin"} {daySessions.length === 1 ? "sesión" : "sesiones"}</span></header>

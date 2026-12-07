@@ -24,6 +24,8 @@ from .garmin.gateway import GarminGateway, GarminUnavailable, WorkoutPublication
 from .garmin.mcp_client import LocalMcpGarminGateway, LocalMcpWorkoutPublicationGateway
 from .overview import activity_overview
 from .planning_api import create_planning_router
+from .plan_review_api import create_plan_review_router
+from .plan_reviews import PlanReviewService
 from .exercise_executions import create_exercise_execution_router
 from .publication_api import create_publication_router
 from .operations_diagnostics import create_operations_diagnostics_router
@@ -84,6 +86,8 @@ def create_app(
     garmin_metrics_sync = GarminMetricsSyncService(
         sessions, gateway, account_id, "synthetic" if mode == "demo" else "garmin",
     )
+    activity_source = "synthetic_fixture" if mode == "demo" else "garmin_activity_summary"
+    plan_review_service = PlanReviewService(sessions, account_id, activity_source)
     tasks: set[asyncio.Task] = set()
     mcp_start_task: asyncio.Task | None = None
     publication_mcp_start_task: asyncio.Task | None = None
@@ -91,6 +95,7 @@ def create_app(
     splits_sync_lock = asyncio.Lock()
     power_sync_lock = asyncio.Lock()
     series_sync_lock = asyncio.Lock()
+    plan_review_scheduler_task: asyncio.Task | None = None
     power_fields = configured_fields(os.getenv("GARMIN_CONNECT_IQ_POWER_FIELDS"))
     if mode == "demo":
         power_fields += (PowerField("synthetic_ci_power", 42, "watts", "connect_iq",
@@ -192,9 +197,25 @@ def create_app(
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 
+    def launch_plan_review(job_id: str) -> None:
+        task_name = f"plan-review-{job_id}"
+        if any(not task.done() and task.get_name() == task_name for task in tasks):
+            return
+        task = asyncio.create_task(asyncio.to_thread(plan_review_service.run_job, job_id), name=task_name)
+        tasks.add(task)
+        task.add_done_callback(tasks.discard)
+
+    async def dispatch_scheduled_plan_reviews() -> None:
+        while True:
+            for job_id in plan_review_service.queue_due_scheduled():
+                launch_plan_review(job_id)
+            for job_id in plan_review_service.queued_ids():
+                launch_plan_review(job_id)
+            await asyncio.sleep(30)
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        nonlocal mcp_start_task, publication_mcp_start_task
+        nonlocal mcp_start_task, publication_mcp_start_task, plan_review_scheduler_task
         if isinstance(gateway, LocalMcpGarminGateway):
             async def connect_garmin() -> None:
                 try:
@@ -219,14 +240,22 @@ def create_app(
             launch_recovery(job_id)
         for job_id in garmin_metrics_sync.recover_interrupted():
             launch_garmin_metrics(job_id)
+        for job_id in plan_review_service.recover_interrupted():
+            launch_plan_review(job_id)
+        plan_review_scheduler_task = asyncio.create_task(
+            dispatch_scheduled_plan_reviews(), name="plan-review-scheduler",
+        )
         yield
+        if plan_review_scheduler_task is not None:
+            plan_review_scheduler_task.cancel()
         for task in tasks:
             task.cancel()
         if mcp_start_task is not None:
             mcp_start_task.cancel()
         if publication_mcp_start_task is not None:
             publication_mcp_start_task.cancel()
-        startup_tasks = [task for task in (mcp_start_task, publication_mcp_start_task) if task]
+        startup_tasks = [task for task in (mcp_start_task, publication_mcp_start_task,
+                                           plan_review_scheduler_task) if task]
         if tasks or startup_tasks:
             await asyncio.gather(*tasks, *startup_tasks, return_exceptions=True)
         if isinstance(gateway, LocalMcpGarminGateway):
@@ -237,8 +266,9 @@ def create_app(
     app = FastAPI(title="Garmin Coach API", version="0.2.0", lifespan=lifespan)
     app.include_router(create_planning_router(
         sessions, account_id, sync.zone,
-        "synthetic_fixture" if mode == "demo" else "garmin_activity_summary",
+        activity_source,
     ))
+    app.include_router(create_plan_review_router(sessions, account_id, sync.zone.key, plan_review_service))
     app.include_router(create_exercise_execution_router(sessions, account_id))
     app.include_router(create_workout_router(sessions, account_id))
     # Publication remains synthetic unless its separate opt-in configuration is valid.
