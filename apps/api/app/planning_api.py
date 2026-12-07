@@ -1,15 +1,19 @@
 """Local planning API, intentionally isolated from GarminGateway and activities."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import ValidationError
 from sqlalchemy import delete, func, select, update
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session, load_only, sessionmaker
 
-from .persistence.models import Activity, ExerciseExecutionLog, PlannedExercise, PlannedSession, PlannedSessionRevision, TrainingPlan, Workout
+from .persistence.models import (
+    Activity, AthleteProfile, ExerciseExecutionLog, PlannedExercise, PlannedSession,
+    PlannedSessionRevision, TrainingPlan, Workout,
+)
+from .plan_engine import PlanProposalPreviewRequest, preview_plan_proposal
 from .planned_exercises import ExerciseCreate, ExerciseReorder, ExerciseUpdate
 from .training_plan import PlanCreate, PlannedSessionCreate, PlannedSessionUpdate, PlanUpdate
 
@@ -148,8 +152,47 @@ def _record_revision(db: Session, row: PlannedSession, changed_at: datetime) -> 
 
 def create_planning_router(
     sessions: sessionmaker[Session], account_id: str, zone: ZoneInfo,
+    activity_source: str = "garmin_activity_summary",
 ) -> APIRouter:
     router = APIRouter(prefix="/api/plans", tags=["planning"])
+
+    @router.post("/proposals/preview")
+    def preview_proposal(payload: PlanProposalPreviewRequest) -> dict:
+        history_start = payload.start_date - timedelta(days=28)
+        history_end = payload.start_date - timedelta(days=1)
+        end_date = payload.start_date + timedelta(days=payload.weeks * 7 - 1)
+        with sessions() as db:
+            profile = db.get(AthleteProfile, account_id)
+            activity_rows = db.scalars(select(Activity).where(
+                Activity.account_id == account_id,
+                Activity.local_date >= history_start,
+                Activity.local_date <= history_end,
+            ).options(load_only(Activity.local_date, Activity.sport, Activity.duration_s))).all()
+            execution_rows = db.scalars(select(ExerciseExecutionLog).where(
+                ExerciseExecutionLog.account_id == account_id,
+                ExerciseExecutionLog.local_date >= history_start,
+                ExerciseExecutionLog.local_date <= history_end,
+                ExerciseExecutionLog.activity_external_id.is_(None),
+            ).options(load_only(ExerciseExecutionLog.local_date, ExerciseExecutionLog.sport))).all()
+            occupied_dates = set(db.scalars(select(PlannedSession.local_date).where(
+                PlannedSession.account_id == account_id,
+                PlannedSession.local_date >= payload.start_date,
+                PlannedSession.local_date <= end_date,
+            )).all())
+            result = preview_plan_proposal(
+                start_date=payload.start_date,
+                weeks=payload.weeks,
+                profile=profile.profile_json if profile else None,
+                profile_updated_at=profile.updated_at.isoformat() if profile else None,
+                activities=[{"local_date": row.local_date, "sport": row.sport,
+                             "duration_seconds": row.duration_s, "source": activity_source} for row in activity_rows] + [
+                                 {"local_date": row.local_date, "sport": row.sport,
+                                  "duration_seconds": None, "source": "manual_execution_log"}
+                                 for row in execution_rows],
+                occupied_dates=occupied_dates,
+                recovery_rest_dates=set(payload.recovery_rest_dates),
+            )
+        return {"timezone": zone.key, **result}
 
     @router.get("")
     def list_plans(
