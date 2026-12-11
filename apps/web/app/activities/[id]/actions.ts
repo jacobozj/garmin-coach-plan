@@ -48,7 +48,7 @@ export async function loadActivitySeries(formData: FormData) {
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(id)) redirect("/");
   let failed = false;
   try {
-    await apiFetch<ActivitySeries>(`/api/activities/${encodeURIComponent(id)}/series-sync`, { method: "POST" }, 180000);
+    await apiFetch<ActivitySeries>(`/api/activities/${encodeURIComponent(id)}/series-sync?refresh=true`, { method: "POST" }, 180000);
   } catch {
     failed = true;
   }

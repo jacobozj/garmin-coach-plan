@@ -607,7 +607,7 @@ La primera implementación local de PlanEngine y revisión semanal está descrit
 ### Confirmadas por el usuario (30 de noviembre de 2026)
 
 1. Incluir ciclismo de ruta, MTB, running, fuerza y estiramientos.
-2. Integrar coach conversacional con IA después del MVP.
+2. Mantener el coach conversacional con IA como posibilidad post-MVP; por decisión del usuario del 7 de diciembre de 2026, el coach interno y la conexión ChatGPT/MCP quedan aplazados mientras se refinan los flujos existentes.
 3. Añadir revisión adaptativa automática semanal después del MVP, evitando complejidad innecesaria al inicio.
 4. Desplegar una PWA para instalarla y usarla desde el celular.
 5. Interfaz moderna y minimalista.
@@ -616,7 +616,7 @@ La primera implementación local de PlanEngine y revisión semanal está descrit
 
 - Objetivos por deporte, disponibilidad semanal y sensores: recabarlos en onboarding, no asumirlos.
 - Vía de despliegue privado, acceso fuera de casa y disponibilidad deseada: decidir en fase 5 según infraestructura existente y condiciones gratuitas verificadas.
-- Modelo/proveedor de IA y presupuesto: decidir en fase 6.
+- Modelo/proveedor de IA y presupuesto: decisión aplazada por el usuario (7 de diciembre de 2026); no implementar ni configurar conexiones mientras se refinan los flujos actuales.
 - Horario de revisión automática: configurable cuando se implemente fase 6; mantener aprobación antes de aplicar/publicar cambios.
 
 No inferir datos personales de otras cuentas.

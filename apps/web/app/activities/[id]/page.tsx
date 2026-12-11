@@ -159,6 +159,7 @@ export default async function ActivityPage({ params, searchParams }: {
         {!series ? <p className="detail-callout">Las series no están disponibles mientras la API no responda.</p> : null}
         {series?.status === "unloaded" ? <div className="detail-callout"><p>Las series todavía no se han consultado. Se solicitará el FIT original y solo se guardarán campos estándar seleccionados, sin coordenadas.</p><form action={loadActivitySeries}><input type="hidden" name="activity_id" value={id} /><button type="submit">Consultar series FIT</button></form></div> : null}
         {series?.status === "loaded" || series?.status === "empty" ? <ActivitySeriesCharts series={series} /> : null}
+        {series && (series.status === "loaded" || series.status === "empty") ? <form action={loadActivitySeries}><input type="hidden" name="activity_id" value={id} /><button type="submit">Actualizar series FIT</button></form> : null}
       </section>
       <p className="detail-note">Solo se muestran campos presentes en los datos recibidos. Algunas métricas dependen del dispositivo y de los sensores usados.</p>
     </>}

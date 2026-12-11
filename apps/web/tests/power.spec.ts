@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("potencia FIT sintética se consulta una vez y se muestra sin ubicación", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: /Sincronizar actividades/ }).click();
+  await page.getByRole("button", { name: /Actualizar datos recientes/ }).click();
   await expect(page.getByRole("link", { name: "Ruta de ejemplo" })).toBeVisible({ timeout: 15_000 });
   await page.getByRole("link", { name: "Ruta de ejemplo" }).click();
   await expect(page.getByRole("heading", { name: "Potencia FIT" })).toBeVisible();

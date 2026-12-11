@@ -88,11 +88,24 @@ export default async function Home({ searchParams }: { searchParams: Promise<Sea
         <div className="hero-copy">
           <p className="section-kicker">Historial deportivo</p>
           <h1 id="page-title">Cada sesión cuenta.</h1>
-          <p>Tu entrenamiento en un solo lugar, con el contexto necesario para entender cómo avanzas.</p>
+          <p>Tu entrenamiento en un solo lugar, con el contexto necesario para entender cómo avanzas. La actualización habitual trae actividades recientes y datos de recuperación.</p>
           <div className="sync-actions">
-            <form action={startSync}><button className="sync-button" type="submit">Sincronizar actividades <span aria-hidden="true">↗</span></button></form>
-            <form action={startHistorySync}><button className="sync-button sync-button-secondary" type="submit">Revisar todo el historial de actividades</button></form>
-            <form action={startOlderRecoverySync}><button className="sync-button sync-button-secondary" type="submit">Ampliar historial de sueño</button></form>
+            <form action={startSync}>
+              <button className="sync-button" type="submit">Actualizar datos recientes</button>
+            </form>
+            <details className="sync-options">
+              <summary>Completar o ampliar el historial</summary>
+              <div className="sync-options-list">
+                <form action={startHistorySync}>
+                  <button className="sync-button sync-button-secondary" type="submit">Completar historial de actividades</button>
+                  <p>Busca sesiones anteriores; puede tardar y se puede reanudar.</p>
+                </form>
+                <form action={startOlderRecoverySync}>
+                  <button className="sync-button sync-button-secondary" type="submit">Ampliar historial de recuperación</button>
+                  <p>Busca datos de recuperación anteriores a la cobertura actual.</p>
+                </form>
+              </div>
+            </details>
           </div>
         </div>
         <div className="hero-summary" aria-label="Resumen del historial">
