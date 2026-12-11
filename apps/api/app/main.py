@@ -602,7 +602,7 @@ def create_app(
         return activity_series_response(activity_id)
 
     @app.post("/api/activities/{activity_id}/series-sync")
-    async def sync_activity_series(activity_id: str) -> dict:
+    async def sync_activity_series(activity_id: str, refresh: bool = False) -> dict:
         async with series_sync_lock:
             with sessions() as db:
                 row = db.scalar(select(Activity).where(
@@ -610,7 +610,7 @@ def create_app(
                 ))
                 if row is None:
                     raise HTTPException(status_code=404, detail="Actividad no encontrada")
-                if row.series_loaded_at is not None:
+                if row.series_loaded_at is not None and not refresh:
                     return activity_series_response(activity_id)
             if mcp_start_task is not None:
                 await mcp_start_task
@@ -635,9 +635,8 @@ def create_app(
                 ))
                 if row is None:
                     raise HTTPException(status_code=404, detail="Actividad no encontrada")
-                if row.series_loaded_at is None:
-                    row.series_json = curated
-                    row.series_loaded_at = datetime.now(timezone.utc)
+                row.series_json = curated
+                row.series_loaded_at = datetime.now(timezone.utc)
         return activity_series_response(activity_id)
 
     @app.post("/api/sync", status_code=202)

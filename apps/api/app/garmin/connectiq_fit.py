@@ -46,6 +46,10 @@ STANDARD_SERIES_FIELDS = {
     "power": (7, "watts"),
 }
 
+# CyclingDF4 2 developer field confirmed from an authorized original FIT read.
+CYCLINGDF4_APP_ID = "40f6af01a3e94edfa936a2bdb5c37bc6"
+CYCLINGDF4_CADENCE_FIELD = (CYCLINGDF4_APP_ID, 0, 2)
+
 
 def _safe_application_id(value: Any) -> str | None:
     if isinstance(value, bytes):
@@ -272,8 +276,9 @@ def decode_power_fit(fit_bytes: bytes, configured_fields: tuple[Any, ...]) -> di
 
 
 def decode_activity_series_fit(fit_bytes: bytes) -> dict:
-    """Decode only allowlisted standard record fields; never expose coordinates."""
-    _, records = _fit_field_definitions(fit_bytes)
+    """Decode allowlisted standard fields and confirmed CyclingDF4 cadence."""
+    metadata, records = _fit_field_definitions(fit_bytes)
+    definitions = {item["key"]: item for item in metadata}
     messages = []
     for index, record in enumerate(records):
         fields = [{"name": "timestamp", "definition_number": 253, "value": record["timestamp"]}]
@@ -282,6 +287,31 @@ def decode_activity_series_fit(fit_bytes: bytes) -> dict:
             if not _finite(value):
                 continue
             fields.append({"name": name, "definition_number": definition, "units": units, "value": value})
+        for key, raw_value in record["developer_fields"].items():
+            descriptor = definitions.get(key)
+            if descriptor is None or (
+                descriptor["application_id"], descriptor["developer_data_index"],
+                descriptor["field_definition_number"],
+            ) != CYCLINGDF4_CADENCE_FIELD:
+                continue
+            if not isinstance(descriptor.get("units"), str) or descriptor["units"].strip().casefold() not in {"rpm", "revolutions per minute"}:
+                continue
+            if isinstance(raw_value, list):
+                if len(raw_value) != 1:
+                    continue
+                raw_value = raw_value[0]
+            scale, offset = descriptor.get("scale", 1), descriptor.get("offset", 0)
+            if not _finite(raw_value) or not _finite(scale) or scale <= 0 or not _finite(offset):
+                continue
+            base_type_id = descriptor.get("fit_base_type_id")
+            if type(base_type_id) is int:
+                invalid = BASE_TYPE_DEFINITIONS.get(base_type_id & BASE_TYPE_MASK, {}).get("invalid")
+                if invalid is not None and raw_value == invalid:
+                    continue
+            cadence = raw_value / scale - offset
+            if _finite(cadence) and 0 <= cadence <= 500:
+                fields.append({"name": "cadence", "definition_number": 4, "units": "rpm", "value": cadence})
+                break
         messages.append({"message_index": index, "type_index": index, "type": "record", "fields": fields})
     return {"messages": messages, "record_count": len(records)}
 
