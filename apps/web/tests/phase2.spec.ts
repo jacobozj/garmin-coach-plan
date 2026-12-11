@@ -12,7 +12,7 @@ test.describe.serial("recorrido demo de fase 2", () => {
   test("sincroniza, filtra cinco disciplinas y carga detalle y vueltas", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("Datos de demostración")).toBeVisible();
-    await page.getByRole("button", { name: /Sincronizar actividades/ }).click();
+    await page.getByRole("button", { name: /Actualizar datos recientes/ }).click();
     await expect(page).toHaveURL(/sync=/);
     await expect(page.getByRole("link", { name: "Ruta de ejemplo" })).toBeVisible({ timeout: 15_000 });
 
@@ -110,7 +110,7 @@ test.describe.serial("recorrido demo de fase 2", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Perfil", exact: true })).toBeFocused();
     await page.keyboard.press("Tab");
-    const sync = page.getByRole("button", { name: /Sincronizar actividades/ });
+    const sync = page.getByRole("button", { name: /Actualizar datos recientes/ });
     await expect(sync).toBeFocused();
     expect(await sync.evaluate((element) => getComputedStyle(element).outlineWidth)).not.toBe("0px");
 
